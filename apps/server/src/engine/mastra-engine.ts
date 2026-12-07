@@ -53,6 +53,14 @@ export function createMastraChatAgent(
   ctx: { service: AgentService; owner: string },
   /** 角色 + 长期记忆片段（由调用方 await loadAssistantContext 取得；两个引擎共用同一段）。 */
   contextBlock = "",
+  /**
+   * 剧本模式：只写正文，不挂工具。
+   *
+   * 37 个工具的 schema 实测 35.5KB —— 占整个请求体六成。对写小说毫无用处，
+   * 却要让模型每轮先把它当输入读一遍（首字延迟的主要来源之一），
+   * 还会诱使模型在写景时突然去调工具。
+   */
+  options: { storyMode?: boolean } = {},
 ): MastraAgent | undefined {
   // 每请求一个 requestKey：与自带引擎一致——同一请求内重试不会重复建任务/目标，跨请求则会新建。
   const requestKey = randomUUID();
@@ -103,7 +111,8 @@ export function createMastraChatAgent(
       : {}),
   };
   toolContext = chatContext;
-  const tools = forMastra([
+  // 剧本模式不挂工具：35.5KB 的 schema 对写正文是纯负担（见 options 注释）。
+  const tools = options.storyMode ? forMastra([]) : forMastra([
     ...computerTools(ctx.service.computer, ctx.service.files, ctx.owner, `mastra:${requestKey}`, {
       signal,
     }),

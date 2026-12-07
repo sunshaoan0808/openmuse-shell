@@ -138,6 +138,12 @@ export function optionalZones(raw = process.env.STORY_OPTIONAL_ZONES): string[] 
     );
   return [...new Set(names)];
 }
+
+/** 白名单里的名字 → 分区定义。给两个引擎共用（原来只在 agent.ts 里有一份）。 */
+export function enabledOptionalZones(): typeof OPTIONAL_STORY_ZONES {
+  const names = new Set(optionalZones());
+  return OPTIONAL_STORY_ZONES.filter((z) => names.has(z.zone));
+}
 /**
  * 工具拒绝名单（`TOOL_DENY_LIST`，逗号分隔）。单独抽出来是给咽喉用的：
  * 工具每次调用都要读它，不能走 `readConfig()`（那会连带校验整个环境，坏配置里还会抛）。

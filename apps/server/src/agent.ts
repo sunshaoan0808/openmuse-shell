@@ -12,17 +12,11 @@ import type { Config } from "./config.ts";
 import { ConversationAgent } from "./engine/conversation.ts";
 import { createMastraChatAgent } from "./engine/mastra-engine.ts";
 import { resolveStoryConfig, threadIdFromRequest } from "./threads.ts";
-import { OPTIONAL_STORY_ZONES, zonesForNames } from "../../../packages/domain/src/story-zones.ts";
-import { optionalZones } from "./config.ts";
+import { zonesForNames } from "../../../packages/domain/src/story-zones.ts";
+import { enabledOptionalZones } from "./config.ts";
 import { loadAssistantContext } from "./engine/assistant-context.ts";
 import type { AgentService } from "./engine/service.ts";
 import { createJevAdapter, type JevAdapter } from "./jev/adapter.ts";
-
-/** 白名单里的名字 → 分区定义。写错名字在 config 层就报错了，这里只做映射。 */
-function enabledOptionalZones() {
-  const names = new Set(optionalZones());
-  return OPTIONAL_STORY_ZONES.filter((z) => names.has(z.zone));
-}
 
 export function agentConfigured(config: Config) {
   return (
@@ -99,6 +93,7 @@ export function makeRuntime(
                   owner: owner,
                 },
                 contextBlock,
+                { storyMode },
               );
               if (!mastra)
                 throw new Error(

@@ -17,7 +17,9 @@ import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { forAgUi } from "./tool-kit.ts";
 
-import { resolveStoryMode } from "../threads.ts";
+import { zonesForNames } from "../../../../packages/domain/src/story-zones.ts";
+import { enabledOptionalZones } from "../config.ts";
+import { resolveStoryConfig } from "../threads.ts";
 
 export class ConversationAgent extends AbstractAgent {
   constructor(
@@ -190,19 +192,28 @@ export class ConversationAgent extends AbstractAgent {
         void (async () => {
           // 剧本模式按会话读，不读全局开关：同一台运行时上，
           // 一条会话在写剧本、另一条在跑 agent 任务，是常态。
-          const storyMode = await resolveStoryMode(
+          // 开关与「客户端能渲染哪些分区」必须同源读，否则会出现错配。
+          const { storyMode, zones } = await resolveStoryConfig(
             this.service.db,
             this.owner,
             input.threadId,
             this.config.storyMode,
           );
-          const assistant = await loadAssistantContext(this.service, this.owner, { storyMode });
+          const assistant = await loadAssistantContext(this.service, this.owner, {
+            storyMode,
+            zones: zonesForNames(zones, enabledOptionalZones()),
+          });
           agent = tanstackAgent({
             model: this.config.model ?? "openai/unconfigured",
             maxSteps: 10,
             stepLimitNote:
               "I reached my step limit for this reply before finishing. Say “continue” and I’ll pick up where I left off.",
-            tools,
+            // 剧本模式只写正文，不挂工具：37 个 schema 实测 35.5KB，
+
+            // 占请求体六成，只会拖慢首字、诱使模型写景时突然去调工具。
+
+            tools: storyMode ? [] : tools,
+
             prompt: `${chatInstructions()}${assistant.block}${jev ? jevInstructions() : ""}${computerInstructions}`,
           });
           subscription = agent

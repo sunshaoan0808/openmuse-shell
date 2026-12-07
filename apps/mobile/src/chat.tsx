@@ -1122,9 +1122,13 @@ export function ChatScreen({
     const text = draft.trim();
     if (!text || !isReady || !loaded) return;
     hapticPress();
-    // A new submission can continue after Stop; held follow-ups still need explicit resume.
-    if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)
-      queue.resume();
+    // 用户主动敲字发送 = 明确要继续，无条件恢复队列。
+    //
+    // stop() 会用 queue.pause() 挡住「自动补发」；原来这里只在
+    // 「不忙 / 不在跑 / 没有积压」时才 resume，而按过停止之后这三个条件经常
+    // 同时不成立（isRunning 还挂着、pending 里还压着上一条），于是新消息进了
+    // paused 队列再也没人泵 —— 永远「排队中」，服务端零请求。真机撞到过。
+    queue.resume();
     const files = w.files.filter((f) => attachments.includes(f.id));
     enqueue(
       text +
