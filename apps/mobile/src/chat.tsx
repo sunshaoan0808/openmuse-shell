@@ -1001,11 +1001,11 @@ export function ChatScreen({
     // 并发则由服务端 durable-runner 收口。
     if (!loaded || !isReady) return;
     // 队列投出去一条就从 pending 摘掉，界面上一"消失"就分不清"发出去了"还是"被丢了"。
-    // 这里包一层给出「已发送」的回执（Muse 的消息级文案）。
+    // 不再弹「已发送」：消息本身已经出现在对话里，那就是回执。
+    // 弹黑框既重复又打断阅读（Muse 也没有聊天消息级的 toast）。
     void queue
       .flush(async (message) => {
         await runQueued(message);
-        notify("已发送");
       })
       .catch((e) => setError(humanizeNetworkError(e)));
   }, [agent, isReady, loaded, notify, queue, runQueued]);

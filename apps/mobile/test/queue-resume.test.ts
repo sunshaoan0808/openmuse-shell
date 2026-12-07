@@ -50,3 +50,23 @@ test("chat.tsx 的 send() 必须无条件 resume —— 不能被 busy/isRunning
     "resume 不能被 pending.length 挡住：队列里正压着消息才更需要它",
   );
 });
+
+test("泵收尾必须补探一次 —— 否则「resume 紧接 enqueue」会把消息搁浅", () => {
+  const src = readFileSync(new URL("../src/conversation-queue.ts", import.meta.url).pathname, "utf8");
+  const tail = src.slice(src.indexOf("this.cyclePromise = undefined;"));
+  assert.match(
+    tail,
+    /const due = this\.state\.pending\.some\([\s\S]{0,80}\)/,
+    "补探前必须先判断有没有「到期」的消息",
+  );
+  assert.match(
+    tail,
+    /if \(!this\.state\.paused && due\) void this\.pump\(\)/,
+    "runCycle 结束时要再探一次：新消息可能恰好在循环退出后入队",
+  );
+});
+
+test("不再弹「已发送」黑框 —— 消息出现在对话里就是回执", () => {
+  const src = readFileSync(new URL("../src/chat.tsx", import.meta.url).pathname, "utf8");
+  assert.equal(/notify\(\s*["']已发送["']\s*\)/.test(src), false, "chat.tsx 不应再有「已发送」提示");
+});

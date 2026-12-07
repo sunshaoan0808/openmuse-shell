@@ -133,6 +133,14 @@ export class ConversationQueue {
     if (this.state.paused || !this.send) return Promise.resolve();
     const cycle = this.runCycle().finally(() => {
       this.cyclePromise = undefined;
+      // 收尾再探一次：这一轮可能在「刚好没有待发」的那一刻退出，而新消息恰好在
+      // 那之后入队 —— 此时 enqueue() 的 pump() 看到 cyclePromise 还在、直接复用了
+      // 这一轮（不会新起），循环结束后就再没人泵它，消息永远停在「排队中」。
+      // 只补探「已经有到期消息」的情况：退避中的消息有自己的定时器，
+      // 无条件重泵会变成空转（runCycle 立刻返回 → 再次重泵 → 死循环）。
+      const now = this.now();
+      const due = this.state.pending.some((m) => !m.sending && (m.nextAt ?? 0) <= now);
+      if (!this.state.paused && due) void this.pump();
     });
     this.cyclePromise = cycle;
     return cycle;
