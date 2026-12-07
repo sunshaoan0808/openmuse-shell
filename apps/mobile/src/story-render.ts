@@ -10,7 +10,16 @@
  * 这里必须把它渲染出来 —— 模型偶尔不按格式写，用户不该看到空气。
  */
 
-export type StoryZoneKind = "yaml" | "markdown" | "list";
+import type { ZoneSpec } from "../../../packages/domain/src/story-zones";
+
+/**
+ * 分区渲染类型 —— **从 domain 派生，不要在这里重列**。
+ *
+ * 之前这里是手写的 `"yaml" | "markdown" | "list"`，加 `table` 时只改了 domain，
+ * 类型就漂了：本地根 tsconfig 不查 mobile，CI 的 `tsc -p apps/mobile` 才炸出来。
+ * 派生写法让「新增 kind」只需要改一处。
+ */
+export type StoryZoneKind = ZoneSpec["kind"];
 
 export type StoryBlock = {
   zone: string;
