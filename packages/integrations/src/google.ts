@@ -146,7 +146,7 @@ function headers(part?: GmailPart): Map<string, string> {
 }
 function decodeHeader(value: string): string {
   return value
-    .replace(/(\?=)[ \t]+(?==\?)/g, "$1")
+    .replace(/(\?=)(?:[ \t]|\r\n[ \t])+(?==\?)/g, "$1")
     .replace(
       /=\?([^?]+)\?([bq])\?([^?]*)\?=/gi,
       (original, charset: string, encoding: string, text: string) => {
@@ -162,7 +162,7 @@ function decodeHeader(value: string): string {
                     ),
                   "latin1",
                 );
-          return new TextDecoder(charset).decode(bytes);
+          return new TextDecoder(charset.split("*")[0]).decode(bytes);
         } catch {
           return original;
         }
@@ -191,7 +191,38 @@ function decodeSnippet(value: string): string {
   );
 }
 function addresses(value: string): string[] {
-  return value.match(/[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+/g) ?? [];
+  // Comments may contain addresses, nested comments and escaped parentheses.
+  // Quoted display names treat parentheses literally instead.
+  let uncommented = "";
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  // Encoded words are display text, never mailbox syntax, even if their raw
+  // payload happens to contain an address or parentheses.
+  for (const character of value.replace(/=\?[^?]+\?[bq]\?[^?]*\?=/gi, "")) {
+    if (escaped) {
+      if (!depth) uncommented += character;
+      escaped = false;
+    } else if (character === "\\") {
+      if (!depth) uncommented += character;
+      escaped = true;
+    } else if (!depth && character === '"') {
+      quoted = !quoted;
+      uncommented += character;
+    } else if (!quoted && character === "(") {
+      if (!depth) uncommented += " ";
+      depth++;
+    } else if (depth && character === ")") {
+      depth--;
+    } else if (!depth) uncommented += character;
+  }
+  // A quoted display name may itself contain an e-mail-looking string; only
+  // addresses outside display names count.
+  return (
+    uncommented
+      .replace(/"(?:[^"\\]|\\.)*"\s*(?=<)/g, " ")
+      .match(/[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+/g) ?? []
+  );
 }
 /** Extract text from a parsed HTML tree. Nothing is rendered or fetched. */
 function htmlToPlainText(html: string): string {
@@ -270,6 +301,34 @@ function htmlToPlainText(html: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+/**
+ * Replace unpaired surrogates with U+FFFD so encodeURIComponent cannot throw "URI
+ * malformed" on a sender-supplied name. (String.prototype.toWellFormed, but the
+ * project targets ES2023.)
+ */
+const wellFormed = (value: string): string =>
+  value.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    "\uFFFD",
+  );
+
+function isAttachedPart(part: GmailPart): boolean {
+  return (
+    Boolean(part.filename) ||
+    part.mimeType === "message/rfc822" ||
+    headers(part).get("content-disposition")?.split(";")[0].trim().toLowerCase() === "attachment"
+  );
+}
+
+/** UTF-8 when the declared charset is not one TextDecoder knows (`unknown-8bit`, `utf-7`). */
+function decoderFor(charset: string): TextDecoder {
+  try {
+    return new TextDecoder(charset);
+  } catch {
+    return new TextDecoder();
+  }
+}
+
 function mapMessage(message: z.infer<typeof messageSchema>): Mail {
   const metadata = headers(message.payload);
   const plain: string[] = [];
@@ -277,12 +336,20 @@ function mapMessage(message: z.infer<typeof messageSchema>): Mail {
   const attachments: string[] = [];
   const visit = (part: GmailPart, depth: number) => {
     if (depth > 30) throw new Error("Gmail message MIME nesting exceeds the limit");
-    if (part.filename && part.body?.attachmentId)
+    // Attachments carry their own content (or an attached message); never merge
+    // their parts into the parent text. Unattached remote text is hydrated above
+    // and still counts as message text.
+    const attached = isAttachedPart(part);
+    if (attached && part.body?.attachmentId) {
+      const name =
+        part.filename ||
+        (part.mimeType === "message/rfc822" ? "forwarded-message.eml" : "attachment");
       attachments.push(
-        `${message.id}:${part.body.attachmentId}:${encodeURIComponent(part.filename)}`,
+        `${message.id}:${part.body.attachmentId}:${encodeURIComponent(wellFormed(name))}`,
       );
+    }
     if (
-      !part.filename &&
+      !attached &&
       (part.mimeType === "text/plain" || part.mimeType === "text/html") &&
       part.body?.data
     ) {
@@ -290,21 +357,24 @@ function mapMessage(message: z.infer<typeof messageSchema>): Mail {
         headers(part)
           .get("content-type")
           ?.match(/charset=["']?([^;"'\s]+)/i)?.[1] ?? "utf-8";
-      const text = new TextDecoder(charset).decode(decodeBase64url(part.body.data, 1024 * 1024));
+      const text = decoderFor(charset).decode(decodeBase64url(part.body.data, 1024 * 1024));
       if (part.mimeType === "text/plain") plain.push(text);
       else html.push(htmlToPlainText(text));
     }
-    for (const child of part.parts ?? []) visit(child, depth + 1);
+    if (!attached) for (const child of part.parts ?? []) visit(child, depth + 1);
   };
   if (message.payload) visit(message.payload, 0);
-  const from = decodeHeader(metadata.get("from") ?? "");
-  const address = addresses(from)[0] ?? from;
-  const sender = from.includes("<")
+  const rawFrom = metadata.get("from") ?? "";
+  const from = decodeHeader(rawFrom);
+  const address = addresses(rawFrom)[0] ?? from;
+  const displayName = from.includes("<")
     ? from.slice(0, from.indexOf("<")).trim().replace(/^"|"$/g, "")
-    : address;
+    : "";
+  const sender = displayName || address;
   const time = message.internalDate
     ? Number(message.internalDate)
     : Date.parse(metadata.get("date") ?? "");
+  const date = new Date(time);
   const body = plain.length
     ? plain.join("\n\n")
     : html.length
@@ -319,7 +389,7 @@ function mapMessage(message: z.infer<typeof messageSchema>): Mail {
     to: addresses(metadata.get("to") ?? ""),
     subject: decodeHeader(metadata.get("subject") ?? "(No subject)"),
     body,
-    date: Number.isFinite(time) ? new Date(time).toISOString() : "",
+    date: Number.isFinite(date.getTime()) ? date.toISOString() : "",
     unread: message.labelIds.includes("UNREAD"),
     label: message.labelIds.includes("INBOX")
       ? "Inbox"
@@ -438,8 +508,10 @@ export class GoogleClient {
   private async mapMessage(message: z.infer<typeof messageSchema>): Promise<Mail> {
     const hydrate = async (part: GmailPart, depth: number): Promise<void> => {
       if (depth > 30) throw new Error("Gmail message MIME nesting exceeds the limit");
+      // Attached MIME trees are not part of the parent body. Leave their content
+      // lazy, matching the module-level mapMessage visible-text extractor.
+      if (isAttachedPart(part)) return;
       if (
-        !part.filename &&
         (part.mimeType === "text/plain" || part.mimeType === "text/html") &&
         part.body?.data === undefined &&
         part.body?.attachmentId
@@ -481,7 +553,8 @@ export class GoogleClient {
                 id: z.string().min(1),
                 summary: z.string().default("(Untitled calendar)"),
                 summaryOverride: z.string().optional(),
-                timeZone: z.string(),
+                // Google marks the calendar time zone as optional.
+                timeZone: z.string().default("UTC"),
                 accessRole: z.string(),
               }),
             )
@@ -533,7 +606,8 @@ export class GoogleClient {
     const timeZone =
       current.start.timeZone ??
       z
-        .object({ timeZone: z.string().min(1) })
+        // Google marks the calendar time zone as optional.
+        .object({ timeZone: z.string().min(1).default("UTC") })
         .parse(
           await this.request(`${CALENDAR}/users/me/calendarList/${encodeURIComponent(calendarId)}`),
         ).timeZone;
@@ -737,7 +811,7 @@ export class GoogleClient {
       const parts = [
         textPart,
         ...attachments.map((attachment) => {
-          const name = encodeURIComponent(attachment.name).replace(
+          const name = encodeURIComponent(wellFormed(attachment.name)).replace(
             /['()*]/g,
             (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
           );

@@ -14,6 +14,7 @@ import type { ActionProposal, Artifact, Workspace } from "../packages/domain/src
 
 let db: Store,
   app: Awaited<ReturnType<typeof createApp>>["app"],
+  auth: Awaited<ReturnType<typeof createApp>>["auth"],
   agent: AgentService,
   config: Config,
   token: string,
@@ -33,7 +34,7 @@ before(async () => {
     googleRedirectUri: "http://localhost:8787/api/google/callback",
     allowedOrigins: ["http://localhost:8081"],
   };
-  ({ app, agent } = await createApp(db, config));
+  ({ app, agent, auth } = await createApp(db, config));
   const response = await app.request("/api/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -215,4 +216,37 @@ test("guided document delegation streams a rich tool result bound to its saved t
   assert.equal(task?.input.messageId, "mail-fieldtrip");
   // 从聊天派出去的活，要记住是哪条会话提的（供审批和结果回到原处）
   assert.equal(task?.threadId, "document-thread");
+});
+
+test("signed links authorize only the requests their page makes", async () => {
+  const rnd = () => crypto.randomUUID();
+  const link = (path: string) => {
+    const url = new URL(auth.sign("local-user", path));
+    return `${url.pathname}${url.search}`;
+  };
+  const file = link(`/api/files/${rnd()}/content`);
+  const consoleLink = link(`/api/browsers/${rnd()}/console`);
+  // 被接受的链接会走到 handler，handler 再发现资源不存在 → 404（而不是 401）
+  assert.equal((await app.request(file)).status, 404);
+  assert.equal((await app.request(file, { method: "HEAD" })).status, 404);
+  assert.equal((await app.request(consoleLink)).status, 404);
+  assert.equal(
+    (
+      await app.request(consoleLink, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "key", key: "Enter" }),
+      })
+    ).status,
+    404,
+  );
+  // 其它方法必须走会话鉴权 —— 否则以后新增的路由会白继承这条链接的权限
+  for (const [path, method] of [
+    [file, "PUT"],
+    [file, "DELETE"],
+    [file, "POST"],
+    [consoleLink, "DELETE"],
+    [consoleLink, "PATCH"],
+  ])
+    assert.equal((await app.request(path, { method })).status, 401, `${method} ${path}`);
 });

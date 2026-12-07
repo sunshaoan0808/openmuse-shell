@@ -1,5 +1,6 @@
 import { defineTool } from "@copilotkit/runtime/v2";
 import type { z } from "zod";
+import type { ApprovalAction } from "./approvals.ts";
 import {
   runToolCall,
   type ToolAssessment,
@@ -25,8 +26,19 @@ export interface NeutralTool<S extends z.ZodType = z.ZodType> {
   /**
    * 静态风险等级。`sensitive` 的能力**默认不放行**（P0 没有审批入口），
    * 由 `tool-executor.ts` 的咽喉拦下并明确告诉模型别重试。
+   *
+   * 新工具优先声明 `action`，由 `riskForAction()` 换算，不必两个都写。
    */
   risk?: ToolRisk;
+  /**
+   * 动作类型：比 risk 更细，说明「这件事是什么性质」。
+   * 声明了它就不必再写 `risk` —— 换算只有一份（`riskForAction`）。
+   */
+  action?: ApprovalAction;
+  /** 会读到私有数据（邮箱正文、文件、截图…）：放行执行时给线程打污点（P1d 污点追踪）。 */
+  readsPrivate?: boolean;
+  /** 会把东西发出去（建号 / 提交表单 / 推远端…）：线程带污点时一律走审批（P1d）。 */
+  outward?: boolean;
   /** 逐次评估：看这次调用具体对谁动手、结果会不会流出本机、要不要打码。 */
   assess?: (args: z.output<S>) => ToolAssessment | Promise<ToolAssessment>;
   /**

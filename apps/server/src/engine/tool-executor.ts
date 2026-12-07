@@ -21,10 +21,20 @@
 import { randomBytes } from "node:crypto";
 import { readToolDenyList } from "../config.ts";
 import {
+  clearTaint,
+  markTaint,
+  taintOf,
+  taintReason,
+  taintRequiresApproval,
+} from "./taint.ts";
+import {
+  type ApprovalAction,
   type ApprovalBackend,
   type GrantRecord,
+  normalizeTargets,
   pendingApprovalMessage,
   pendingReason,
+  riskForAction,
   type RiskLevel,
 } from "./approvals.ts";
 
@@ -52,8 +62,38 @@ export interface ToolAssessment {
 export interface ToolPolicy {
   name: string;
   risk?: ToolRisk;
+  /**
+   * 动作类型（比 risk 更细）。声明了它就**不必再写 risk** ——
+   * 哨兵用 `riskForAction()` 换算，映射只有一份。
+   * 两者都写时以显式 `risk` 为准（保留给需要偏离默认映射的少数工具）。
+   */
+  action?: ApprovalAction;
+  /** 会读到私有数据（邮箱正文、文件、截图…）：放行执行时给线程打污点（P1d）。 */
+  readsPrivate?: boolean;
+  /** 会把东西发出去（建号 / 提交表单 / 推远端…）：线程有污点时一律走审批（P1d）。 */
+  outward?: boolean;
+  /**
+   * 这次调用要去往的目标（P2b §2.1）—— 如 `web_fetch` 的域名、`shell` 的命令名。
+   *
+   * **必须是同步纯函数**：它在授权判定（第 2 步）就要用，而 `assess()` 排在第 3 步、可以异步。
+   * 目标单独放这里，才可能用一条"限定目标"的授权放行；返回字符串 / 字符串数组 / null。
+   * 不声明 = 这次调用不限定目标（= 改造前的行为）。
+   */
+  targets?: (args: unknown) => unknown;
   assess?: (args: unknown) => ToolAssessment | Promise<ToolAssessment>;
   execute: (args: never) => Promise<unknown>;
+}
+
+/**
+ * 工具声明的静态风险。
+ *
+ * 唯一取值口：`action` 换算优先于缺省。**不要在别处直接读 `tool.risk`** ——
+ * 那样会绕过 action 映射，出现「工具声明了 action 却被当成 safe」。
+ */
+export function declaredRisk(tool: ToolPolicy): ToolRisk {
+  if (tool.risk) return tool.risk;
+  if (tool.action) return riskForAction(tool.action);
+  return "safe";
 }
 
 /** 工具调用上下文：给审计用；两个引擎手里都有的东西就这些。 */
@@ -319,7 +359,7 @@ export async function runToolCall(
   const line = (extra: string) =>
     audit(
       `[audit] tool=${tool.name} owner=${ctx.owner ?? "-"} thread=${ctx.threadId ?? "-"} risk=${
-        tool.risk ?? "safe"
+        declaredRisk(tool)
       } ${extra} (${Date.now() - started}ms)`,
     );
   const where = (assessment: ToolAssessment) =>
@@ -344,7 +384,7 @@ export async function runToolCall(
       tool: tool.name,
       owner: ctx.owner ?? AUDIT_FALLBACK_OWNER,
       threadId: ctx.threadId ?? null,
-      risk: assessment.risk ?? tool.risk ?? "safe",
+      risk: assessment.risk ?? declaredRisk(tool),
       outcome,
       decision,
       target: assessment.target ?? null,
@@ -365,7 +405,7 @@ export async function runToolCall(
   const denied = decideDeny(tool.name, deps.denyList);
   if (denied) {
     line("outcome=denied");
-    emit("blocked", "denied", { risk: tool.risk ?? "safe" }, { reason: denied, args });
+    emit("blocked", "denied", { risk: declaredRisk(tool) }, { reason: denied, args });
     throw new Error(
       blockedMessage(tool.name, denied, "改用一个在允许范围内的工具，或者把这件活交给用户自己决定。"),
     );
@@ -376,13 +416,24 @@ export async function runToolCall(
 
   // 2) 有效 grant 命中 → 直接放行（P1b）。`once` 在这里被**原子**消耗，并发下只能过一个。
   //    grant 命中时**跳过第 3 步的评估** —— 判定顺序是硬要求，第 3 步排在这个命中之后。
+  //
+  //    目标同步取（P2b §2.1）：晚到第 3 步就等于"限定目标的授权"永远匹配不上。
+  const targets = normalizeTargets(tool.targets?.(args));
   const backend = getApprovalBackend();
   const granted: GrantRecord | null = backend
-    ? await backend.acquireGrant({ owner, tool: tool.name, threadId })
+    ? await backend.acquireGrant({
+        owner,
+        tool: tool.name,
+        threadId,
+        ...(targets.length > 0 ? { targets } : {}),
+      })
     : null;
+  // 授权命中、且这次是**外发**动作 → 用户的点头覆盖了"用私有数据外发"，清掉污点（once 语义，P1d §2.3）。
+  // 放在这里是因为它紧跟授权：只有真的靠授权放行的外发才清，别的路径都不动污点。
+  if (granted && tool.outward) clearTaint(owner, threadId);
 
   // 3) 评估：静态 risk + 逐次 assess 合并（assess 说的算）。P0 语义一字未改。
-  let assessment: ToolAssessment = { risk: tool.risk ?? "safe" };
+  let assessment: ToolAssessment = { risk: declaredRisk(tool) };
   if (!granted && tool.assess) {
     try {
       const perCall = await tool.assess(args);
@@ -390,7 +441,7 @@ export async function runToolCall(
     } catch (error) {
       // 评估自己坏了 → fail closed，不赌
       line(`outcome=assess_failed error=${error instanceof Error ? error.message : String(error)}`);
-      emit("blocked", "assess_failed", { risk: tool.risk ?? "safe" }, {
+      emit("blocked", "assess_failed", { risk: declaredRisk(tool) }, {
         reason: "对这次调用的评估失败了，宁可拦住也不放行",
         args,
       });
@@ -404,24 +455,40 @@ export async function runToolCall(
     }
   }
 
-  // 4) 要拦就拦：敏感能力 / 结果外流 / 声明了要人先看的警告。
+  // 3.5) 污点（P1d）：线程读过私有数据时，**外发动作即使档位不高也要人点头**。
+  //      读类工具不受影响 —— 否则读完私有数据的那一刻，下一次读自己就被拦住了。
+  const taint = taintOf(owner, threadId);
+  const taintForced = taintRequiresApproval(taint, tool);
+
+  // 4) 要拦就拦：敏感能力 / 结果外流 / 声明了要人先看的警告 / 线程带污点还要外发。
   //    有 grant 的调用走不到这里（P1b 第 2 步已放行）；没 grant → **登记一条待审批**，
   //    再回灌「等待审批」文案（别重试 / 已通知用户 / 批了同一个调用就会成功）。
   //
   //    `!granted` 是承重的一环：第 2 步命中授权时必须真的**放行**（单子 §2.2 判定顺序的第 2 条）。
   //    少了它，`needsApproval` 照样成立 —— 用户批准了还是被拦，而那条 `once` 授权
   //    已经在第 2 步被消耗掉，等于批准了个寂寞（这正是本用例钉住的那条）。
-  if (!granted && needsApproval(assessment)) {
-    const reason = pendingReason(assessment);
+  if (!granted && (needsApproval(assessment) || taintForced)) {
+    // 多目标调用缺哪个目标，理由里**点名**（P2b §2.1）：人不点开参数摘要也该知道漏了什么。
+    // 只读查询，不消耗任何授权；后端没实现就退化成不点名。
+    const missing =
+      targets.length > 1 && backend?.missingTargets
+        ? await backend.missingTargets({ owner, tool: tool.name, threadId, targets })
+        : [];
+    const base = taintForced && taint ? taintReason(taint, tool.name) : pendingReason(assessment);
+    const reason =
+      missing.length > 0 ? `${base}（还没有被授权的目标：${missing.join("、")}）` : base;
     if (backend) {
       // 登记的参数摘要**已经按评估结论脱敏 + 截断**，与审计行、与模型看到的内容一致。
       const approval = await backend.registerApproval({
         tool: tool.name,
         owner,
         threadId,
-        risk: assessment.risk ?? tool.risk ?? "safe",
+        risk: assessment.risk ?? declaredRisk(tool),
         reason,
         args: auditSnapshot(redactResult(args, assessment)),
+        // 警告与目标都要带进审批记录：批准时据此把 scope 降成 once（§2.2）、按目标逐条写授权（§2.1）。
+        warnings: assessment.warnings ?? [],
+        targets,
       });
       if (approval) {
         line(
@@ -451,6 +518,10 @@ export async function runToolCall(
 
   // 5) 放行 → 执行（工具自己的错误原样抛出，本模块不吞）
   //    审计的 decision 记 `granted:<scope>`，所以复盘时一眼分得出「靠授权放的」还是「本来就能放」。
+  //
+  //    读私有数据的工具**在执行前**打污点（fail closed）：万一执行到一半抛错，"这次会话已经看到了私有数据"
+  //    这个事实也依然成立，之后的往外发必须继续要人点头。
+  if (tool.readsPrivate) markTaint(owner, threadId, tool.name);
   const decision = granted ? `granted:${granted.scope}` : "ok";
   try {
     const raw = await tool.execute(args as never);

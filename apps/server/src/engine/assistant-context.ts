@@ -16,6 +16,7 @@ import {
 import { applyTemperatureDecay, estimateTokens, selectMemoriesForPrompt } from "./memory-temperature.ts";
 import { extractTurnTexts } from "./memory-sediment.ts";
 import { type LoadedPersona, loadPersona, personaPromptBlock } from "./personas.ts";
+import { DEFAULT_STORY_ZONES, type ZoneSpec, zoneInstructions } from "./story-zones.ts";
 import type { AgentService } from "./service.ts";
 
 /**
@@ -41,6 +42,8 @@ export interface AssistantContext {
   memorySkipped: number;
   /** 当前情绪状态（角色有状态的关键；null = 还没积累过） */
   emotion: EmotionState | null;
+  /** 剧本模式开启时用的分区清单；关时为 null（前端据此决定渲染方式）。 */
+  zones: ZoneSpec[] | null;
   block: string;
 }
 
@@ -148,6 +151,7 @@ export function memoryPromptBlock(
 export async function loadAssistantContext(
   service: AgentService,
   owner: string,
+  options: { storyMode?: boolean; zones?: ZoneSpec[] } = {},
 ): Promise<AssistantContext> {
   let identity: AgentIdentity | null = null;
   let memories: AgentMemory[] = [];
@@ -165,6 +169,7 @@ export async function loadAssistantContext(
       memoryTokens: 0,
       memorySkipped: 0,
       emotion: null,
+      zones: null,
       block: "",
     };
   }
@@ -195,8 +200,13 @@ export async function loadAssistantContext(
     memoryTokens: memory.tokens,
     memorySkipped: memory.skipped,
     emotion,
-    // 顺序：角色 → 情绪 → 记忆。情绪紧跟角色，因为它是"角色此刻的状态"。
-    block: `${personaPromptBlock(persona)}${emotionLine ? `\n\n${emotionLine}` : ""}${memory.text}`,
+    // 剧本模式：分区契约接在记忆之后。它约束的是"怎么输出"，
+    // 放在角色/情绪/记忆之后，模型先知道"我是谁"，再知道"怎么说话"。
+    zones: options.storyMode ? (options.zones ?? DEFAULT_STORY_ZONES) : null,
+    // 顺序：角色 → 情绪 → 记忆 → 分区契约。
+    block: `${personaPromptBlock(persona)}${emotionLine ? `\n\n${emotionLine}` : ""}${memory.text}${
+      options.storyMode ? zoneInstructions(options.zones ?? DEFAULT_STORY_ZONES) : ""
+    }`,
   };
 }
 

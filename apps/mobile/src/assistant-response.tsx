@@ -21,6 +21,9 @@ import {
 } from "./assistant-markdown";
 import { type CodeTokenKind, codeLanguageOf, highlightCode } from "./code-highlight";
 import { MessageLinkPreview } from "./link-preview";
+import { StoryReplyView } from "./story-reply-view";
+import { looksLikeZoneText, stripZoneTags } from "./story-render";
+import { parseStoryReply, shouldRenderZones } from "../../../packages/domain/src/story-zones";
 import { colors, ErrorNotice } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -197,10 +200,16 @@ function AssistantImage({
 export function AssistantResponse({
   content,
   onOpenFile,
+  onAction,
+  zones,
 }: {
   content: string;
   /** 点正文里的文件链接时回调；返回 true = 应用内已处理（不再跳浏览器） */
   onOpenFile?: (fileId: string) => boolean;
+  /** 剧本模式的行动选项被点击：把文本填进输入框（不自动发送） */
+  onAction?: (text: string) => void;
+  /** 服务端开启剧本模式时给出的分区清单；不给 = 按普通 markdown 渲染 */
+  zones?: { zone: string; label: string; kind: "yaml" | "markdown" | "list" }[] | null;
 }) {
   const [linkError, setLinkError] = useState("");
   // 文件接口的图片要带会话令牌取（与其他文件内容同一套鉴权）
@@ -258,6 +267,17 @@ export function AssistantResponse({
     [api],
   );
   const shown = tidyAssistantText(content);
+  // 剧本模式：服务端给了分区清单才解析；解析不出东西就回落普通渲染。
+  // zones 缺失但文本里确实有分区标签（前端比服务端旧）→ 剥掉标签只显示文字，
+  // 总比让用户看见 <narrative> 强。
+  const story = useMemo(() => {
+    if (!zones) return null;
+    const parsed = parseStoryReply(shown, zones);
+    return shouldRenderZones(parsed) ? parsed : null;
+  }, [shown, zones]);
+  // 普通渲染的正文：认识分区就用原文；不认识但文本里确有标签（前端比服务端旧）
+  // 就剥掉标签，总比让用户看见 <narrative> 强。
+  const plain = !zones && looksLikeZoneText(shown) ? stripZoneTags(shown) : shown;
   const onLinkPress = useCallback(
     (url: string) => {
       if (!isSafeAssistantUrl(url)) return false;
@@ -272,6 +292,21 @@ export function AssistantResponse({
     },
     [onOpenFile],
   );
+  if (story) {
+    // 分区模式同样要出链接卡：只喂正文，状态/行动里的词不该被当成链接
+    const narrative = story.blocks
+      .filter((b) => b.zone === "narrative")
+      .map((b) => b.content)
+      .join("\n");
+    return (
+      <>
+        <StoryReplyView reply={story} style={style} onAction={onAction} />
+        <ErrorNotice error={linkError} />
+        <MessageLinkPreview text={narrative} />
+      </>
+    );
+  }
+
   return (
     <>
       <Markdown
@@ -280,7 +315,7 @@ export function AssistantResponse({
         rules={rules}
         onLinkPress={onLinkPress}
       >
-        {shown}
+        {plain}
       </Markdown>
       <ErrorNotice error={linkError} />
       {/* 正文里有链接就在下面补一张卡（Muse 的 HatchMessageLinkPreviewKt） */}

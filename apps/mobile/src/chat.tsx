@@ -97,6 +97,7 @@ import { SearchToolCard } from "./search-tool-card";
 import { useSpeechInput } from "./speech";
 import { SavedDocumentCard, TaskThreadCard } from "./thread-artifacts";
 import { type Selection, useMuseThread } from "./threads";
+import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { ToolDetailRow } from "./tool-detail";
 import { CHAT_TOOL_RENDERERS, type ChatToolMeta } from "./tool-registry";
 import { Button, Card, CheckRow, colors, ErrorNotice, MeasureCard, RiseIn, Sheet, s } from "./ui";
@@ -664,6 +665,8 @@ export function ChatScreen({
   const { refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: savedThreads, mainId, claimPrompt } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
+  // 剧本模式按会话走：同一条运行时上，一条会话写剧本、另一条跑 agent 是常态。
+  const storyZones = selection.storyMode ? DEFAULT_STORY_ZONES : null;
   const threadId = savedThreads ? selection.id : "local-main";
   const agentId = `openmuse-${threadId}`;
   const { agent, isReady } = useAgent({ agentId, runtimeAgentId: "default", threadId });

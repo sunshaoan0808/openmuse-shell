@@ -11,9 +11,18 @@ import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { ConversationAgent } from "./engine/conversation.ts";
 import { createMastraChatAgent } from "./engine/mastra-engine.ts";
+import { resolveStoryConfig, threadIdFromRequest } from "./threads.ts";
+import { OPTIONAL_STORY_ZONES, zonesForNames } from "../../../packages/domain/src/story-zones.ts";
+import { optionalZones } from "./config.ts";
 import { loadAssistantContext } from "./engine/assistant-context.ts";
 import type { AgentService } from "./engine/service.ts";
 import { createJevAdapter, type JevAdapter } from "./jev/adapter.ts";
+
+/** 白名单里的名字 → 分区定义。写错名字在 config 层就报错了，这里只做映射。 */
+function enabledOptionalZones() {
+  const names = new Set(optionalZones());
+  return OPTIONAL_STORY_ZONES.filter((z) => names.has(z.zone));
+}
 
 export function agentConfigured(config: Config) {
   return (
@@ -60,7 +69,25 @@ export function makeRuntime(
   const agents: AgentsFactory = async ({ request }) => {
     const owner = await auth.owner(request.headers.get("authorization") ?? undefined);
     // 角色 + 长期记忆（两个引擎共用同一段；读不到则返回空片段，行为与接入前一致）。
-    const contextBlock = (await loadAssistantContext(service, owner)).block;
+    // 剧本模式必须按「这一次请求的会话」判定 —— 这里曾写死 config.storyMode，
+    // 结果会话级开关在 mastra 上完全失效：用户在 App 里拨了开关，提示词里没有契约。
+    const threadId = await threadIdFromRequest(request);
+    // 开关与「客户端能渲染哪些分区」必须来自同一条会话记录，否则会出现错配。
+    const { storyMode, zones } = await resolveStoryConfig(
+      service.db,
+      owner,
+      threadId,
+      config.storyMode,
+    );
+    // 能力协商：只给客户端渲染得了的分区写指令。没上报过能力（zones=undefined）
+    // 时 zonesForNames 返回全量，与改造前一致。
+    const contextBlock = (
+      await loadAssistantContext(service, owner, {
+        storyMode,
+        // 能力协商 = 客户端能渲染的 ∩ 服务端已启用的。两边都不满足就不下发。
+        zones: zonesForNames(zones, enabledOptionalZones()),
+      })
+    ).block;
     return {
       default:
         config.agentEngine === "mastra"

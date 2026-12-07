@@ -22,7 +22,11 @@ function newThreadId() {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-export type Selection = { id: string; existing: boolean };
+/**
+ * `storyMode` 随选择一起携带：chat 页要拿它决定渲染方式，
+ * 但没必要为这一个布尔值再打一次会话详情接口。
+ */
+export type Selection = { id: string; existing: boolean; storyMode?: boolean };
 const ThreadContext = createContext<{
   enabled: boolean;
   selection: Selection;
@@ -213,7 +217,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                     accessibilityLabel={`打开会话：${thread.name || "未命名会话"}`}
                     accessibilityState={{ selected: selection.id === thread.id }}
                     onPress={() => {
-                      select({ id: thread.id, existing: true });
+                      select({ id: thread.id, existing: true, storyMode: thread.storyMode });
                       onClose();
                     }}
                     style={[s.row, { gap: 10 }]}
@@ -252,6 +256,21 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                       }
                     >
                       {thread.archived ? "恢复" : "归档"}
+                    </Button>
+                    <Button
+                      small
+                      disabled={threads.isMutating}
+                      onPress={() =>
+                        void mutate(async () => {
+                          const next = !thread.storyMode;
+                          await threads.setStoryMode(thread.id, next);
+                          // 拨的就是当前会话：立刻更新，否则要重开会话才生效。
+                          if (selection.id === thread.id)
+                            select({ id: thread.id, existing: true, storyMode: next });
+                        })
+                      }
+                    >
+                      {thread.storyMode ? "剧本模式：开" : "剧本模式：关"}
                     </Button>
                     <Button
                       small

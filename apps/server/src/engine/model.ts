@@ -333,7 +333,7 @@ export async function executeModelTask(
     "identity",
   );
   // 角色 + 长期记忆：记忆按温度排序并受 token 预算约束（替代原先的全量列表塞入）
-  const assistant = await loadAssistantContext(service, owner);
+  const assistant = await loadAssistantContext(service, owner, { storyMode: config.storyMode });
   const agent = tanstackAgent({
     model: config.model,
     maxSteps: 16,

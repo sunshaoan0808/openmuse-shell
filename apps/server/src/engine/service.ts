@@ -46,9 +46,18 @@ import { analyzeSpending } from "./finance.ts";
 import { executeModelTask } from "./model.ts";
 import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
 import { activityForTask } from "./activity-fold.ts";
+import {
+  countPageDiff,
+  describePageDiff,
+  diffPage,
+  pageLines,
+  withoutRelativeTimes,
+} from "./page-diff.ts";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const date = () => new Date().toISOString();
+/** 一个 change 监控上次保存的页面：hash、去掉相对时间的指纹、正文行。 */
+type MonitorPage = { id: string; hash?: string; timelessHash?: string; lines: string[] };
 const terminal = new Set(["succeeded", "failed", "cancelled"]);
 export class AgentService {
   readonly worker: TaskWorker;
@@ -1404,7 +1413,24 @@ export class AgentService {
           ? text.toLowerCase().includes(monitor.value.toLowerCase())
           : this.matchesPrice(text, Number(monitor.value));
     const previouslyMatched = Boolean(task.state.matched);
-    const shouldNotify = matched && (monitor.condition === "change" || !previouslyMatched);
+    // change 监控：存页面行 + 去掉相对时间后的整体指纹，用来判断「到底变了什么」。
+    // 上游同源：CopilotKit/openmuse 2a68bb6
+    const change = monitor.condition === "change";
+    const lines = change ? pageLines(observation.text) : [];
+    const timelessHash = change ? hash(withoutRelativeTimes(text)) : undefined;
+    const savedPage =
+      matched && change
+        ? await this.db.get<MonitorPage>(owner, "monitor-pages", monitor.id)
+        : undefined;
+    // 已存的行可能跑在一次丢失的任务结果之前；只有 hash 对得上才当作基线。
+    const baseline = savedPage?.hash === previousHash ? savedPage : undefined;
+    // 整页只有相对时间变了（"3 分钟前"）：安静继续看，不报警。
+    const quiet = Boolean(baseline?.timelessHash && baseline.timelessHash === timelessHash);
+    const shouldNotify =
+      matched && !quiet && (monitor.condition === "change" || !previouslyMatched);
+    const diff = baseline && shouldNotify ? diffPage(baseline.lines, lines) : undefined;
+    // 变化超出已存行时为空；这时告警正文回落到整页摘要。
+    const changes = diff ? describePageDiff(diff) : "";
     const nextCheckAt = new Date(Date.now() + monitor.intervalMinutes * 60000).toISOString();
     await ctx.guard();
     // Worker lease is checked before each publication; monitor control also invalidates that lease.
@@ -1423,6 +1449,14 @@ export class AgentService {
       },
     );
     if (!savedMonitor) throw new LostLeaseError();
+    // 保存页面行（供下一次 diff）；放在监控状态更新成功之后，避免丢租约时写入脏基线。
+    if (change)
+      await this.db.put(owner, "monitor-pages", {
+        id: monitor.id,
+        hash: currentHash,
+        timelessHash,
+        lines,
+      });
     await ctx.event(
       "observation",
       previousHash ? "Checked for changes" : "Saved the first observation",
@@ -1430,13 +1464,16 @@ export class AgentService {
     );
     if (shouldNotify) {
       await ctx.guard();
-      await ctx.event("result", "发现了一处有意义的变化", text.slice(0, 500));
+      await ctx.event("result", "发现了一处有意义的变化", changes || text.slice(0, 500));
     }
+    const count = diff ? countPageDiff(diff) : "";
     return {
       status: "scheduled",
       nextRunAt: nextCheckAt,
       result: shouldNotify
-        ? "Change found. A notification is ready."
+        ? count
+          ? `发现变化：${count}。通知已就绪。`
+          : "发现变化。通知已就绪。"
         : "Watching. I'll check again on schedule.",
       state: {
         ...task.state,
@@ -1448,7 +1485,9 @@ export class AgentService {
         notice: shouldNotify
           ? {
               title: monitor.title,
-              body: `Condition met at ${observation.url}: ${text.slice(0, 240)}`,
+              body: changes
+                ? `已变化 ${observation.url}\n${changes}`
+                : `Condition met at ${observation.url}: ${text.slice(0, 240)}`,
               key: `monitor:${monitor.id}:${currentHash}`,
             }
           : null,

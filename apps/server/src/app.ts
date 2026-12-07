@@ -61,6 +61,8 @@ import { friendlyToolError, recordActivity } from "./live-activity.ts";
 import { backgroundFailure } from "./log.ts";
 import { markdownToHtml, wrapHtmlDocument } from "./markdown-html.ts";
 import { publishRoutes } from "./publish.ts";
+import { rateLimit } from "./rate-limit.ts";
+import { OPTIONAL_STORY_ZONE_NAMES, STORY_ZONE_NAMES } from "../../../packages/domain/src/story-zones.ts";
 import { SearchService } from "./search.ts";
 import {
   conversationRecordId,
@@ -135,6 +137,8 @@ export async function createApp(
       onError: (c) => c.json({ error: "请求过大；PDF 需在 10 MB 以内" }, 413),
     }),
   );
+  // 限流在最前：先挡掉超频请求，再进访问日志（否则被 429 的请求也会刷日志）。
+  app.use("/api/*", rateLimit(Boolean(config.trustProxy)));
   // 访问日志：手机报"连不上/超时"时，唯一能判断"请求到底有没有到达服务端"的依据。
   // 只记方法、路径（去掉 query 里的敏感值）、状态码与耗时；不记请求体、不记鉴权头。
   app.use("*", async (c, next) => {
@@ -251,8 +255,16 @@ export async function createApp(
       /^\/api\/files\/[^/]+\/content$|^\/api\/browsers\/[^/]+\/(?:preview|console)$/.test(
         c.req.path,
       );
+    // 签名 URL 只授予它那个页面真正需要的请求：读，以及控制台的输入。
+    // 不这么做的话，一条签名链接对同一路径的**任何方法**都有效（含 DELETE/PUT），
+    // 等于一张万能通行证。HEAD 按 GET 算 —— 浏览器预检和缓存校验会发它。
+    // 上游同修：CopilotKit/openmuse 62be601
+    const method = c.req.method === "HEAD" ? "GET" : c.req.method;
+    const signedMethodOk =
+      (method === "GET" && signedRoute) ||
+      (method === "POST" && /^\/api\/browsers\/[^/]+\/console$/.test(c.req.path));
     const owner =
-      signedRoute && c.req.query("signature")
+      signedMethodOk && c.req.query("signature")
         ? auth.verify(new URL(c.req.url))
         : await auth.owner(c.req.header("authorization"));
     c.set("owner", owner);
@@ -263,6 +275,9 @@ export async function createApp(
   // 审批入口同样挂在裸路径上（单子 §3），带子路径的 approve/deny 也要鉴权。
   app.use("/approvals", ownerFromSession);
   app.use("/approvals/*", ownerFromSession);
+  // 授权列表 / 撤销同样要鉴权（裸路径 + /api 前缀，与审批一致）。
+  app.use("/grants", ownerFromSession);
+  app.use("/grants/*", ownerFromSession);
   /**
    * 链接预览（对标 Muse 的 `HatchLinkPreviewKt`）：只取标题/描述，不抓缩略图。
    *
@@ -418,11 +433,18 @@ export async function createApp(
     if (!isGrantScope(scope)) throw new AppError("scope 只能是 once / session / 24h。", 400);
     const approvals = getApprovalService();
     if (!approvals) approvalBackendOr503();
-    const result = await approvals.approve(owner, id, scope);
-    // 别人的 id 与不存在的 id 都落到这里：回 404，**不区分**（不泄露这条审批是否存在）。
-    if (!result) throw new AppError("找不到这条待审批（或者它已经被处理过了）。", 404);
-    recordApprovalDecision(owner, "approval_approved", result.approval);
-    return result;
+    const outcome = await approvals.approveChecked(owner, id, scope);
+    // 三态分开回（P2b §2.3）：**超时作废**是 410，与"没有这条 / 已处理过"的 404 不是一回事 ——
+    // 前者要让人知道"这次机会作废了、重新发起吧"，后者只是"找不到"（且不泄露存不存在）。
+    if (!outcome.ok) {
+      if (outcome.reason === "expired") {
+        throw new AppError("这条待审批已经超时作废，请重新发起这次调用。", 410);
+      }
+      throw new AppError("找不到这条待审批（或者它已经被处理过了）。", 404);
+    }
+    recordApprovalDecision(owner, "approval_approved", outcome.approval);
+    // `downgraded` 一并回给客户端：带警告的调用被服务端强制降成 once，界面要如实显示（§2.2）。
+    return { approval: outcome.approval, grant: outcome.grant, downgraded: outcome.downgraded };
   };
   const denyFor = async (owner: string, id: string, body: unknown) => {
     const { reason } = z
@@ -458,6 +480,44 @@ export async function createApp(
   app.post("/approvals/:id/approve", postApprove);
   app.post("/api/approvals/:id/deny", postDeny);
   app.post("/approvals/:id/deny", postDeny);
+
+  // ---- 已授权限的列表与撤销（P2b §2.4）----
+  //
+  // 与审批同一套取数口径：owner 一律取会话里的那个，URL/query 里那个只做一致性校验，
+  // 不一致回 403 —— 否则这就成了"翻别人已被授权的权限"的后门。
+  const grantsFor = async (owner: string, url: URL) => {
+    const query = z
+      .object({
+        owner: z.string().trim().min(1).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      })
+      .parse(Object.fromEntries(url.searchParams));
+    if (query.owner && query.owner !== owner) throw new AppError("只能查看自己的授权。", 403);
+    const approvals = getApprovalService();
+    if (!approvals) approvalBackendOr503();
+    return { grants: await approvals.listGrants(owner, query.limit ?? 50) };
+  };
+  const revokeGrantFor = async (owner: string, id: string) => {
+    const approvals = getApprovalService();
+    if (!approvals) approvalBackendOr503();
+    const removed = await approvals.revokeGrant(owner, id);
+    // 幂等（§2.4）：本来就不存在 / 别人的 / 已经撤过的，一律回成功语义 ——
+    // 调用方只需要知道"它不再生效了"，`removed` 说明这次是不是真删掉一行。
+    return { revoked: true, removed };
+  };
+  const grantIdOf = (c: OwnerContext): string => {
+    const id = c.req.param("id");
+    if (!id) throw new AppError("缺少授权 id。", 400);
+    return id;
+  };
+  const readGrants = async (c: OwnerContext) =>
+    c.json(await grantsFor(c.get("owner"), new URL(c.req.url)));
+  const revokeGrant = async (c: OwnerContext) =>
+    c.json(await revokeGrantFor(c.get("owner"), grantIdOf(c)));
+  app.get("/api/grants", readGrants);
+  app.get("/grants", readGrants);
+  app.delete("/api/grants/:id", revokeGrant);
+  app.delete("/grants/:id", revokeGrant);
   app.post("/api/drafts", async (c) => {
     const body = emailDraftSchema.extend({ id: z.string().optional() }).parse(await c.req.json());
     const existing = body.id
@@ -485,6 +545,8 @@ export async function createApp(
       autoTitle?: string;
       messageCount?: number;
       agentId?: string;
+      storyMode?: boolean;
+      zones?: string[];
     } = {},
   ): Promise<SavedThread> => {
     const existing = await db.get<SavedThread>(owner, "threads", id);
@@ -503,7 +565,14 @@ export async function createApp(
   app.patch("/api/threads/:id", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const patch = z
-      .object({ name: z.string().trim().max(80).optional(), archived: z.boolean().optional() })
+      .object({
+        name: z.string().trim().max(80).optional(),
+        archived: z.boolean().optional(),
+        // 剧本模式开关：按会话切换，agent 模式不受影响。
+        storyMode: z.boolean().optional(),
+        // 客户端渲染能力：只接受已知分区名，服务端据此只下发交集。
+        zones: z.array(z.enum([...STORY_ZONE_NAMES, ...OPTIONAL_STORY_ZONE_NAMES] as [string, ...string[]])).max(12).optional(),
+      })
       .parse(body ?? {});
     const thread = await ensureThread(c.get("owner"), c.req.param("id"), patch);
     return c.json({ thread });
@@ -944,7 +1013,10 @@ export async function createApp(
         void advanceEmotionFromTurn(agent, owner, produced).catch(() => {});
         // 记忆自动沉淀：判断这一轮有没有值得长期记住的东西（见 engine/memory-sediment.ts）。
         // 自带闸门（过短/纯应答不调模型、同一 owner 15 秒内只跑一次），同样静默失败。
-        void sedimentTurnMemories(db, owner, turnTexts.userText, turnTexts.assistantText).then(
+        void sedimentTurnMemories(db, owner, turnTexts.userText, turnTexts.assistantText, {
+          // 生产接线：把真实 store 交给沉淀侧的**可回滚日志**（`kind='memory-log'`）。
+          logSink: db,
+        }).then(
           (outcome) => {
             if (outcome.added.length || outcome.revised.length) {
               console.log(

@@ -17,6 +17,8 @@ import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { forAgUi } from "./tool-kit.ts";
 
+import { resolveStoryMode } from "../threads.ts";
+
 export class ConversationAgent extends AbstractAgent {
   constructor(
     private readonly config: Config,
@@ -186,7 +188,15 @@ export class ConversationAgent extends AbstractAgent {
         let agent: ReturnType<typeof tanstackAgent> | null = null;
         let subscription: { unsubscribe(): void } | undefined;
         void (async () => {
-          const assistant = await loadAssistantContext(this.service, this.owner);
+          // 剧本模式按会话读，不读全局开关：同一台运行时上，
+          // 一条会话在写剧本、另一条在跑 agent 任务，是常态。
+          const storyMode = await resolveStoryMode(
+            this.service.db,
+            this.owner,
+            input.threadId,
+            this.config.storyMode,
+          );
+          const assistant = await loadAssistantContext(this.service, this.owner, { storyMode });
           agent = tanstackAgent({
             model: this.config.model ?? "openai/unconfigured",
             maxSteps: 10,
