@@ -59,6 +59,12 @@ const FAMILIES: { key: string; title: string; tools: readonly string[] }[] = [
     tools: ["browse_web", "page_elements", "page_act", "look_page", "watch_page"],
   },
   { key: "mail", title: "处理邮件", tools: ["search_mail", "read_mail_thread", "prepare_email"] },
+  {
+    // 注册第三方服务时从池子里取验证码：和「处理邮件」是两件事，别混在一起。
+    key: "mail-pool",
+    title: "取验证码",
+    tools: ["pool_mail"],
+  },
   { key: "image", title: "看图", tools: ["read_image"] },
   { key: "plan", title: "排计划", tools: ["set_plan"] },
   { key: "delegate", title: "派活", tools: ["delegate_task"] },
@@ -237,6 +243,7 @@ const ACTION_TEXT: Record<string, string> = {
   watch_page: "盯网页变化",
   search_mail: "翻邮件",
   read_mail_thread: "读邮件",
+  pool_mail: "查邮箱池",
   prepare_email: "写邮件",
   read_image: "看图",
   set_plan: "列计划",

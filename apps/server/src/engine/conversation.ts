@@ -18,7 +18,7 @@ import { tanstackAgent } from "./tanstack-agent.ts";
 import { forAgUi } from "./tool-kit.ts";
 
 import { zonesForNames } from "../../../../packages/domain/src/story-zones.ts";
-import { enabledOptionalZones } from "../config.ts";
+import { enabledOptionalZones, modelSpec } from "../config.ts";
 import { resolveStoryConfig } from "../threads.ts";
 
 export class ConversationAgent extends AbstractAgent {
@@ -204,7 +204,7 @@ export class ConversationAgent extends AbstractAgent {
             zones: zonesForNames(zones, enabledOptionalZones()),
           });
           agent = tanstackAgent({
-            model: this.config.model ?? "openai/unconfigured",
+            model: modelSpec(this.config.model),
             maxSteps: 10,
             stepLimitNote:
               "I reached my step limit for this reply before finishing. Say “continue” and I’ll pick up where I left off.",

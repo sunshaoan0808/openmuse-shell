@@ -143,13 +143,20 @@ export async function readActivities(
  */
 export function withActivity<
   T extends { name: string; execute: (args: never) => Promise<unknown> },
->(context: { service: { db: Store }; owner: string; threadId: string }, tools: readonly T[]): T[] {
+>(
+  context: { service: { db: Store }; owner: string; threadId: string; waitForApprovalMs?: number },
+  tools: readonly T[],
+): T[] {
   return tools.map((tool) => {
     const wrapped = {
       ...tool,
       // 咽喉的审计上下文（owner / 会话号）：只有这里两个值都在手，顺手套上，
       // tool-kit 的 `instrument` 会取它写审计；没套到的工具审计里记 `-`，不影响执行。
-      context: () => ({ owner: context.owner, threadId: context.threadId }),
+      context: () => ({
+      owner: context.owner,
+      threadId: context.threadId,
+      waitForApprovalMs: context.waitForApprovalMs,
+    }),
       execute: async (args: never) => {
         void recordActivity(
           context.service?.db,

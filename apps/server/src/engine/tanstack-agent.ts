@@ -10,7 +10,7 @@ import { chat, maxIterations, type SchemaInput, toolDefinition } from "@tanstack
 import { type AnthropicChatModel, anthropicText } from "@tanstack/ai-anthropic";
 import { type GeminiTextModel, geminiText } from "@tanstack/ai-gemini";
 import { type OpenAIChatModel, openaiChatCompletions, openaiText } from "@tanstack/ai-openai";
-import { map, mergeMap, type Observable } from "rxjs";
+import { from, map, mergeMap, type Observable, type ObservableInput, of } from "rxjs";
 import { z } from "zod";
 import { MODEL_MAX_RETRIES } from "../config.ts";
 import { forAgUi, type NeutralTool } from "./tool-kit.ts";
@@ -112,7 +112,11 @@ export function tanstackAgent(options: {
   tools: ToolDefinition[];
   prompt: string;
   /** Said when the step limit, not the model, ends a run; otherwise the reply just stops. */
-  stepLimitNote?: string;
+  /**
+   * 触到步数上限时补的那句话。传函数时可以在这时做副作用（例如把活儿转成后台任务），
+   * 返回值作为补充说明。
+   */
+  stepLimitNote?: string | ((info: { steps: number }) => Promise<string | undefined> | string | undefined);
 }) {
   // stateTools 来自 CopilotKit 的 `defineTool`（AGUISendStateSnapshot / AGUISendStateDelta）。
   // 它们同样是"模型能调用的工具"，所以必须与其余工具走**同一条收口路径**：先过 `forAgUi`
@@ -158,7 +162,7 @@ export function tanstackAgent(options: {
   agent.run = (input: RunAgentInput) => {
     const events = splitTextAtToolCalls(run(input));
     return options.stepLimitNote
-      ? reportStepLimit(events, options.maxSteps, options.stepLimitNote)
+      ? reportStepLimit(events, options.maxSteps, options.stepLimitNote).pipe(mergeMap((batch) => batch))
       : events;
   };
   return agent;
@@ -168,28 +172,31 @@ export function tanstackAgent(options: {
  * maxIterations ends the loop after the last allowed tool step without a final model reply.
  * When a run ends that way, add a short assistant message so it does not stop silently.
  */
-export function reportStepLimit(events: Observable<BaseEvent>, maxSteps: number, note: string) {
+export function reportStepLimit(
+  events: Observable<BaseEvent>,
+  maxSteps: number,
+  note: string | ((info: { steps: number }) => Promise<string | undefined> | string | undefined),
+): Observable<BaseEvent[]> {
   let steps = 0;
   let phase: "text" | "calling" | "results" = "text";
   return events.pipe(
-    mergeMap((event): BaseEvent[] => {
+    mergeMap((event): ObservableInput<BaseEvent[]> => {
       if (event.type === EventType.TOOL_CALL_START) {
         // Parallel calls of one model step arrive together; results end the step.
         if (phase !== "calling") steps++;
         phase = "calling";
       } else if (event.type === EventType.TOOL_CALL_RESULT) phase = "results";
       else if (event.type === EventType.TEXT_MESSAGE_CHUNK) phase = "text";
-      else if (event.type === EventType.RUN_FINISHED && phase === "results" && steps >= maxSteps)
-        return [
-          {
-            type: EventType.TEXT_MESSAGE_CHUNK,
-            messageId: randomUUID(),
-            role: "assistant",
-            delta: note,
-          } as BaseEvent,
-          event,
-        ];
-      return [event];
+      else if (event.type === EventType.RUN_FINISHED && phase === "results" && steps >= maxSteps) {
+        const say = (delta: string): BaseEvent =>
+          ({ type: EventType.TEXT_MESSAGE_CHUNK, messageId: randomUUID(), role: "assistant", delta }) as BaseEvent;
+        if (typeof note === "string") return of([say(note), event]);
+        // 异步回调（转后台任务）：失败也要正常收尾，不能让异常吞掉 RUN_FINISHED
+        return from(Promise.resolve(note({ steps })).catch(() => undefined)).pipe(
+          map((text: string | undefined): BaseEvent[] => (text ? [say(text), event] : [event])),
+        );
+      }
+      return of([event]);
     }),
   );
 }

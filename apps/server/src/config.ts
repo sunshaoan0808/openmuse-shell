@@ -118,6 +118,22 @@ export function browserWorkerUrl(value?: string): string | undefined {
 export const MODEL_MAX_RETRIES = 2;
 
 /**
+ * 模型规格统一成 `provider/model`。
+ *
+ * 两条路径对格式的要求不一样：mastra 自己解析（裸名也行），tanstack 的
+ * `adapter()` **必须** 有 provider 前缀，否则直接抛
+ * `Invalid model string "deepseek-v4.1-flash"`。
+ *
+ * 聊天走 mastra 所以一直正常，任务 worker 走 tanstack 就死在这一句上 ——
+ * 表现为「委派出去的 worker 启动失败了」。
+ */
+export function modelSpec(model: string | undefined): string {
+  const raw = (model ?? "").trim();
+  if (!raw) return "openai/unconfigured";
+  return raw.includes("/") ? raw : `openai/${raw}`;
+}
+
+/**
  * 启用了哪些**可选**分区（P3 扩展路径的服务端开关）。
  *
  * 默认空 = 一个都不启用，行为与加 P3 之前完全一致。

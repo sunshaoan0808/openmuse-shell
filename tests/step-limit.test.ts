@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type BaseEvent, EventType } from "@ag-ui/core";
-import { from, lastValueFrom, toArray } from "rxjs";
+import { from, lastValueFrom, mergeMap, toArray } from "rxjs";
 import { reportStepLimit } from "../apps/server/src/engine/tanstack-agent.ts";
 
 const note = "I reached my step limit.";
@@ -12,8 +12,14 @@ const result = (id: string) =>
   ({ type: EventType.TOOL_CALL_RESULT, toolCallId: id, messageId: `m-${id}` }) as BaseEvent;
 const text = (delta: string) =>
   ({ type: EventType.TEXT_MESSAGE_CHUNK, messageId: "a", delta }) as BaseEvent;
+// reportStepLimit 现在按「一批事件」产出（异步回调要等任务创建完），这里摊平
 const run = (events: BaseEvent[], maxSteps: number) =>
-  lastValueFrom(reportStepLimit(from(events), maxSteps, note).pipe(toArray()));
+  lastValueFrom(
+    reportStepLimit(from(events), maxSteps, note).pipe(
+      mergeMap((batch) => batch),
+      toArray(),
+    ),
+  );
 const notes = (events: BaseEvent[]) =>
   events.filter(
     (event) =>

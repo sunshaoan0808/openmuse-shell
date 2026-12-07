@@ -105,6 +105,8 @@ test("工具的风险等级与改造前等价（有意变更逐条列明）", ()
   const baseline: Record<string, string> = {
     search_mail: "moderate",
     read_mail_thread: "moderate",
+    // 新增（2026-12-07）：读池子里的验证码，和 search_mail 同级
+    pool_mail: "moderate",
     browse_web: "safe",
     search_web: "safe",
     read_pages: "safe",

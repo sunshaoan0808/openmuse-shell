@@ -3,7 +3,7 @@ import { type BaseEvent, EventType } from "@ag-ui/core";
 import { MastraAgent } from "@ag-ui/mastra";
 import { createOpenAI } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
-import { Observable } from "rxjs";
+import { mergeMap, Observable } from "rxjs";
 import { computerTools } from "../computer-tools.ts";
 import type { Config } from "../config.ts";
 import { MODEL_MAX_RETRIES } from "../config.ts";
@@ -60,7 +60,11 @@ export function createMastraChatAgent(
    * 却要让模型每轮先把它当输入读一遍（首字延迟的主要来源之一），
    * 还会诱使模型在写景时突然去调工具。
    */
-  options: { storyMode?: boolean } = {},
+  options: {
+    storyMode?: boolean;
+    /** 本轮的循环上限：聊天给小的（超了就转后台任务），任务里给大的。 */
+    maxSteps?: number;
+  } = {},
 ): MastraAgent | undefined {
   // 每请求一个 requestKey：与自带引擎一致——同一请求内重试不会重复建任务/目标，跨请求则会新建。
   const requestKey = randomUUID();
@@ -180,6 +184,8 @@ export function createMastraChatAgent(
   // MastraAgent 桥在内部调 agent.stream() 时**不转发** maxSteps（AgentConfig 里也没有这个字段），
   // 而 Mastra 默认步数较小，多步工具任务会提前停。这里在实例上包一层 stream 注入该选项，
   // 不改 node_modules、不动桥的私有实现。
+  // 注意：下面 stream 包装器的形参也叫 options（类型是 never），不能用它读配置。
+  const chatMaxSteps = options?.maxSteps ?? 10;
   const stream = agent.stream.bind(agent);
   agent.stream = ((messages: never, options?: never) => {
     // 每轮刷新用户原话（跨语言兜底搜索要用它）
@@ -204,7 +210,7 @@ export function createMastraChatAgent(
       withContext as never,
       {
         ...opts,
-        maxSteps: 10,
+        maxSteps: chatMaxSteps,
         // 与自带引擎的 MODEL_MAX_RETRIES 对齐（AI SDK 侧的重试次数）
         maxRetries: MODEL_MAX_RETRIES,
         abortSignal: runAbort.signal,
@@ -235,6 +241,9 @@ export function createMastraChatAgent(
       // 不这么做的话工具上下文里是笼统的 mastra:<owner>，所有会话的"正在…"会互相串。
       const threadId = (input as { threadId?: unknown }).threadId;
       if (toolContext && typeof threadId === "string") toolContext.threadId = threadId;
+      // 这一轮已经拿到的工具结果：转后台任务时一起带过去，避免 worker 从头重查。
+      const gathered: { name: string; text: string }[] = [];
+      const callingNames = new Map<string, string>();
       const attempt = (n: number): Observable<BaseEvent> =>
         new Observable<BaseEvent>((subscriber) => {
           let produced = false;
@@ -246,6 +255,15 @@ export function createMastraChatAgent(
             }),
           ).subscribe({
             next: (event) => {
+              if (event.type === EventType.TOOL_CALL_START) {
+                const e = event as { toolCallId?: string; toolCallName?: string };
+                if (e.toolCallId) callingNames.set(e.toolCallId, e.toolCallName ?? "tool");
+              } else if (event.type === EventType.TOOL_CALL_RESULT) {
+                const e = event as { toolCallId?: string; content?: unknown };
+                const text = typeof e.content === "string" ? e.content : JSON.stringify(e.content ?? "");
+                if (text && text.length > 40)
+                  gathered.push({ name: callingNames.get(e.toolCallId ?? "") ?? "tool", text });
+              }
               if (event.type === EventType.RUN_STARTED) {
                 // 重试时不再重复发 RUN_STARTED（客户端会把同一 run 当成重新开始）
                 if (n > 1) return;
@@ -277,9 +295,36 @@ export function createMastraChatAgent(
         });
       return reportStepLimit(
         attempt(1),
-        10,
-        "我达到了本轮步数上限还没收尾。回复“继续”，我接着做。",
-      );
+        chatMaxSteps,
+        async ({ steps }: { steps: number }) => {
+          // 走到步数上限还没收尾 = 这不是「几句能答完」的事。转成后台任务，
+          // 由 worker 继续做（它能跑很久、能在 App 关掉后继续）。
+          const ask = lastUserText((input as { messages?: unknown[] }).messages ?? []) ?? "";
+        // 只带最近几条、每条截断，总量压在 4K 字符内（任务 prompt 上限 12K）
+        let notes = "";
+        for (const item of gathered.slice(-6)) {
+          const piece = `- ${item.name}: ${item.text.replace(/\s+/g, " ").slice(0, 700)}\n`;
+          if (notes.length + piece.length > 4000) break;
+          notes += piece;
+        }
+          try {
+            const task = await ctx.service.createTask(
+              ctx.owner,
+              {
+                kind: "agent",
+                prompt:
+            `${ask}\n\n（这一轮已经在聊天里试了 ${steps} 步还没做完，接下来把它做完。）` +
+            (notes ? `\n\n以下是那几步里已经拿到的资料，可直接使用，不要重复查：\n${notes}` : ""),
+                threadId: (input as { threadId?: string }).threadId,
+              },
+              key("chat-escalate", { steps }),
+            );
+            return `这活儿要多步，我转到后台继续了（任务 ${String(task.id).slice(0, 8)}）。关掉 App 也会跑完，进展在 Activity 里。`;
+          } catch {
+            return "这活儿要多步，这一轮放不下。说「继续」我就接着做。";
+          }
+        },
+      ).pipe(mergeMap((events) => events));
     }) as typeof target.run;
 
     // 克隆体也要带上同样的包装（否则下个请求退回裸桥）

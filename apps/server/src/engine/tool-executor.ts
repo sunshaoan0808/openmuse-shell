@@ -100,6 +100,11 @@ export function declaredRisk(tool: ToolPolicy): ToolRisk {
 export interface ToolCallContext {
   owner?: string;
   threadId?: string;
+  /**
+   * 被拦下时最多等多久（毫秒）。后台任务没人守着，拦下就抛错 = 任务永久停摆；
+   * 给了这个值就登记后轮询授权，批了继续执行。聊天路径不传（保持「交给人拍板」）。
+   */
+  waitForApprovalMs?: number;
 }
 
 export interface ExecutorDeps {
@@ -467,6 +472,8 @@ export async function runToolCall(
   //    `!granted` 是承重的一环：第 2 步命中授权时必须真的**放行**（单子 §2.2 判定顺序的第 2 条）。
   //    少了它，`needsApproval` 照样成立 —— 用户批准了还是被拦，而那条 `once` 授权
   //    已经在第 2 步被消耗掉，等于批准了个寂寞（这正是本用例钉住的那条）。
+  // 等待期间拿到授权后要跳过下面的拒批分支（见 grantedAfterWait）。
+  let grantedAfterWait = false;
   if (!granted && (needsApproval(assessment) || taintForced)) {
     // 多目标调用缺哪个目标，理由里**点名**（P2b §2.1）：人不点开参数摘要也该知道漏了什么。
     // 只读查询，不消耗任何授权；后端没实现就退化成不点名。
@@ -497,14 +504,37 @@ export async function runToolCall(
           }`,
         );
         emit("blocked", "awaiting_approval", assessment, { reason, args });
-        throw new ToolApprovalPendingError(
-          tool.name,
-          approval.id,
-          pendingApprovalMessage(tool.name, reason),
-        );
+        const waitMs = ctx.waitForApprovalMs ?? 0;
+        if (waitMs > 0) {
+          // 无人值守：等授权落地后**原样继续执行**，而不是把决定甩回给模型
+          //（模型拿到「去告诉用户」只会 ask_user，任务就此停住 —— 实测五轮都这样）。
+          const deadline = Date.now() + waitMs;
+          let late: GrantRecord | null = null;
+          while (!late && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+            late = await backend.acquireGrant({ owner, tool: tool.name, threadId, targets });
+          }
+          if (!late)
+            throw new ToolApprovalPendingError(
+              tool.name,
+              approval.id,
+              pendingApprovalMessage(tool.name, reason),
+            );
+          line(`outcome=granted_after_wait approval=${approval.id}`);
+      grantedAfterWait = true;
+        } else {
+          throw new ToolApprovalPendingError(
+            tool.name,
+            approval.id,
+            pendingApprovalMessage(tool.name, reason),
+          );
+        }
       }
     }
-    // 没有审批后端（或登记失败）→ P0 语义：直接拒批，理由仍是那句「没有可用的审批入口」。
+    // 没有审批后端（或登记失败）→ P0 语义：直接拒批。
+    // grantedAfterWait 必须短路：等授权成功后要继续执行，否则会掉进这里 ——
+    // 实测审计里同一毫秒同时出现 granted_after_wait 和 refused 两条。
+    if (!grantedAfterWait) {
     line(`outcome=refused ${where(assessment)} summary=${assessment.summary ?? "-"}`);
     emit("blocked", "refused", assessment, { reason: blockedReason(assessment), args });
     throw new Error(
@@ -514,6 +544,7 @@ export async function runToolCall(
         "不要换个说法再发同一个调用；请把这个动作留给用户自己确认。",
       ),
     );
+    } else line(`outcome=granted_late tool=${tool.name} ${where(assessment)}`);
   }
 
   // 5) 放行 → 执行（工具自己的错误原样抛出，本模块不吞）

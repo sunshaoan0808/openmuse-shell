@@ -26,6 +26,9 @@ export type TaskHandler = (
   task: AgentTask,
   context: TaskContext,
 ) => Promise<Partial<AgentTask>>;
+/** 单次任务执行的硬超时。可用 TASK_RUN_TIMEOUT_MS 覆盖。 */
+const RUN_TIMEOUT_MS = Number(process.env.TASK_RUN_TIMEOUT_MS ?? 10 * 60_000);
+
 export class TaskWorker {
   private timer?: ReturnType<typeof setInterval>;
   private ticking = false;
@@ -194,12 +197,27 @@ export class TaskWorker {
         startedAt,
         status: "running",
       });
-      const result = await this.execute(owner, task, {
-        signal: controller.signal,
-        guard,
-        checkpoint,
-        event,
-        secrets: await taskSecrets(this.db, owner, task),
+      // 硬超时：execute 里可能有忽略 abort 的调用（浏览器冷启动、外部 HTTP）。
+      // 一旦它不返回，tick 的 `if (this.ticking) return` 会把之后**所有**任务堵死
+      // —— 实测监控任务因此永远不触发，整个任务队列停摆。
+      let runTimer: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        this.execute(owner, task, {
+          signal: controller.signal,
+          guard,
+          checkpoint,
+          event,
+          secrets: await taskSecrets(this.db, owner, task),
+        }),
+        new Promise<never>((_, reject) => {
+          runTimer = setTimeout(() => {
+            controller.abort();
+            reject(new Error(`任务执行超过 ${Math.round(RUN_TIMEOUT_MS / 60000)} 分钟已中止`));
+          }, RUN_TIMEOUT_MS);
+          runTimer.unref?.();
+        }),
+      ]).finally(() => {
+        if (runTimer) clearTimeout(runTimer);
       });
       await checkpoint({ ...result, leaseId: null, leaseUntil: null });
       await this.db.put(owner, "runs", {

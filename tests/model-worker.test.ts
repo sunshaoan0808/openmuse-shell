@@ -33,7 +33,7 @@ test("CopilotKit model worker executes server tools and persists the confirmed o
         data: { steps: ["Take a walk", "Read for 30 minutes"] },
       },
     },
-    { name: "finish_task", arguments: { summary: "Saved your weekend plan with two steps." } },
+    { name: "finish_task", arguments: { summary: "Saved your weekend plan with two steps.", evidence: ["workspace/weekend.md"] } },
   ];
   const { requests } = await modelFixture(t, (index) => calls[index]);
   const server = await createApp(
@@ -99,7 +99,7 @@ test("CopilotKit model worker executes server tools and persists the confirmed o
     requests.length = 0;
     calls.splice(0, calls.length, {
       name: "finish_task",
-      arguments: { summary: "The reviewed sample event is on the calendar." },
+      arguments: { summary: "The reviewed sample event is on the calendar.", evidence: ["event: approved by user"] },
     });
     await server.agent.worker.tick();
     const finished = await server.agent.getTask("owner", appointment.id);
@@ -211,7 +211,7 @@ test("replaying a completed prepared action returns its receipt without reopenin
     requests.length = 0;
     calls = [
       { name: "prepare_event", arguments: draft },
-      { name: "finish_task", arguments: { summary: "The reviewed event is already complete." } },
+      { name: "finish_task", arguments: { summary: "The reviewed event is already complete.", evidence: ["event: 2026-09-21 10:00"] } },
     ];
     await server.agent.worker.tick();
 
@@ -265,7 +265,7 @@ test("browser reads keep observation identity distinct while reusing one session
   const calls: { name: string; arguments: object }[] = [
     { name: "read_web", arguments: { url: "https://example.com/one" } },
     { name: "read_web", arguments: { url: "https://example.com/two" } },
-    { name: "finish_task", arguments: { summary: "Compared both public sources." } },
+    { name: "finish_task", arguments: { summary: "Compared both public sources.", evidence: ["https://example.com/a", "https://example.com/b"] } },
   ];
   await modelFixture(t, (index) => calls[index]);
   const app = await createApp(browser.db, {

@@ -28,6 +28,7 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Section, Workspace } from "../../packages/domain/src";
 import { AgentActivityScreen, AppsScreen, GoalsScreen, IdeasScreen } from "./src/agent-ui";
+import { pickActiveTask } from "./src/active-task";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import {
   apiUrl,
@@ -396,10 +397,9 @@ function WorkspaceShell({
   const pending =
     (data?.notifications.filter((n) => !n.read).length || 0) +
     workspace.actions.filter((a) => a.status === "awaiting_review").length;
-  const activeTask =
-    data?.tasks.find(
-      (task) => task.status === "waiting_approval" || task.status === "waiting_input",
-    ) || data?.tasks.find((task) => task.status === "running");
+  // 服务端按插入序返回任务；直接 find 会永远命中最早那条（顶栏停在旧任务上）。
+  // pickActiveTask 负责排序与「太老的『需要人』不算数」，见 active-task.ts。
+  const activeTask = pickActiveTask(data?.tasks ?? [], { threadId: selection.id });
   const agentName = data?.identity.name || "OpenMuse";
   // 本会话此刻在干什么（服务端每次工具调用都会更新）；没有就退回任务状态
   const live = data?.live?.find((activity) => activity.threadId === selection.id);

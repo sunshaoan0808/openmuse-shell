@@ -259,7 +259,9 @@ export async function createBrowserManager(options: {
             : []),
         ],
       });
-    } catch {
+    } catch (error) {
+      // 原来这里把真实原因吞了，只回一句「Rebuild the image」——本地部署无从下手。
+      console.error("[browser] launch failed:", error);
       if (!previous) await rm(directory(id), { recursive: true, force: true });
       await rm(tempDirectory, { recursive: true, force: true });
       throw new WorkerError(

@@ -93,7 +93,8 @@ export function makeRuntime(
                   owner: owner,
                 },
                 contextBlock,
-                { storyMode },
+                // 聊天只做几步能答完的事；到上限转后台任务（见 mastra-engine 的 stepLimitNote）
+                { storyMode, maxSteps: 4 },
               );
               if (!mastra)
                 throw new Error(
