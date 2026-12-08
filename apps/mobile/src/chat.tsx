@@ -907,10 +907,16 @@ export function ChatScreen({
     return undefined;
   }, [agent.messages]);
   const saveHistory = useCallback(async () => {
+    // 只送最近 30 条：服务端 appendConversation 按消息 id 去重追加，
+    // 老消息早就在库里了。整包随会话变长会到几百 KB，移动网络上必然超时
+    // （真机报的就是 AbortError: The operation was aborted）。
+    const tail = agent.messages.slice(-30);
     await api.request(
       `/api/conversation?threadId=${encodeURIComponent(threadId)}`,
-      { messages: agent.messages },
+      { messages: tail },
       "PUT",
+      // 留 60 秒兜底，别让默认 20 秒把它 abort 掉
+      { timeoutMs: 60_000 },
     );
     setSaveError("");
   }, [agent, api, threadId]);

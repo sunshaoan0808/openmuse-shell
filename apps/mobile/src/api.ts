@@ -116,7 +116,7 @@ export class MuseApi {
     path: string,
     body?: unknown,
     method?: string,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; timeoutMs?: number },
   ): Promise<T> {
     const verb = method ?? (body === undefined ? "GET" : "POST");
     const url = `${apiUrl()}${path}`;
@@ -131,7 +131,12 @@ export class MuseApi {
     return withRetry(url, idempotent, async () => {
       const call = () => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        // 会话整包 PUT 可能几百 KB（长会话），默认 20s 在移动网络上不够就会 abort 成
+        // 「这一轮没能同步到服务器」。按请求给超时，别一刀切。
+        const timer = setTimeout(
+          () => controller.abort(),
+          options?.timeoutMs ?? REQUEST_TIMEOUT_MS,
+        );
         return fetch(url, {
           signal: controller.signal,
           method: verb,
