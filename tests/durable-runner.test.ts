@@ -58,7 +58,10 @@ test("同一轮被重复投递时只跑一次（客户端超时重发不该白�
   assert.equal(first.error, undefined);
   assert.equal(second.error, undefined);
   assert.equal(calls, 1, "重复投递不应该再跑一遍");
-  assert.equal(second.events.length, 0, "重复的那次不发事件，回复由游标补拉送达");
+  // 重复的那次不再跑模型，但会回一个 CUSTOM 标记 —— 空流会被判成 failed 并触发续跑
+  assert.equal(second.events.length, 1);
+  assert.equal((second.events[0] as { type?: string }).type, "CUSTOM");
+  assert.equal((second.events[0] as { name?: string }).name, "duplicate_turn");
 });
 
 test("同一会话的另一轮会排队等前面跑完，而不是报 Thread already running", async (t) => {

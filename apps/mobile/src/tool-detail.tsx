@@ -35,9 +35,11 @@ export function ToolDetailRow({
         style={styles.head}
       >
         <View style={[styles.dot, loading ? styles.dotActive : styles.dotDone]} />
-        <Text style={styles.title}>{label}</Text>
-        <Text style={s.small}>{loading ? "进行中" : "完成"}</Text>
-        <Text style={styles.toggle}>{open ? "收起" : "细节"}</Text>
+        {/* 完成态不再写字：一行里同时出现「完成」和「细节」两个词，
+            满屏工具行就变成噪音。状态交给圆点，展开交给右侧箭头。 */}
+        <Text style={[styles.title, loading ? null : styles.titleDone]}>{label}</Text>
+        {loading && <Text style={s.small}>进行中</Text>}
+        <Text style={[styles.toggle, open ? styles.toggleOpen : null]}>›</Text>
       </Pressable>
       {open && <View style={styles.body}>{children}</View>}
     </View>
@@ -58,6 +60,8 @@ const styles = StyleSheet.create({
   dotActive: { backgroundColor: colors.blueDark },
   dotDone: { backgroundColor: colors.line },
   title: { color: colors.text, flex: 1, fontSize: 13, lineHeight: 18 },
+  titleDone: { color: colors.muted },
+  toggleOpen: { transform: [{ rotate: "90deg" }] },
   toggle: { color: colors.blueDark, fontSize: 11, lineHeight: 16 },
   body: { paddingTop: 4 },
 });

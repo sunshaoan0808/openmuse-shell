@@ -1,3 +1,4 @@
+import { EventType } from "@ag-ui/core";
 import type { BaseEvent, Message } from "@ag-ui/core";
 import {
   AgentRunner,
@@ -199,7 +200,16 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
             console.log(
               `[runner] 忽略重复的一轮 thread=${request.threadId} message=${messageId}（回复由游标补拉送达）`,
             );
-            return EMPTY;
+            // 不要回一个空流：调用方看到"零事件"会判成 failed（"上游没有返回任何内容"），
+            // 进而触发自动续跑，又一次撞上重复投递 —— 实测 00:47:40 那条 turn 23ms 就"失败"了。
+            // 发一个 CUSTOM 标记，让 turnOutcome 认出这是重复投递、按成功收口。
+            return from([
+              {
+                type: EventType.CUSTOM,
+                name: "duplicate_turn",
+                value: { messageId },
+              },
+            ]) as unknown as typeof EMPTY;
           }
           // 同一会话已有另一轮在跑：等它结束再开始（原来的实现直接抛
           // "Thread already running"，等于把这一轮丢掉）

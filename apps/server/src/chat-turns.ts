@@ -296,10 +296,19 @@ export function assembleTurnMessages(events: AgUiLikeEvent[], now: string): Stor
  * - 只发起工具调用、没有正文（例如只更新应用状态）⇒ 仍算 `succeeded`：那是正常的中间轮次。
  */
 export function turnOutcome(events: AgUiLikeEvent[]): {
-  status: ChatTurn["status"];
-  error?: string;
-} {
-  let produced = false;
+    status: ChatTurn["status"];
+    error?: string;
+  } {
+    // 重复投递被 runner 丢掉时会回一个 CUSTOM 标记：这一轮本来就不该跑，
+    // 记成 failed 会触发自动续跑，续跑又撞上重复 —— 按成功收口。
+    if (
+      events.some(
+        (event) =>
+          event.type === "CUSTOM" && (event as { name?: string }).name === "duplicate_turn",
+      )
+    )
+      return { status: "succeeded" };
+    let produced = false;
   for (const event of events) {
     if (event.type === "RUN_ERROR") {
       const message = event.message ?? event.error;

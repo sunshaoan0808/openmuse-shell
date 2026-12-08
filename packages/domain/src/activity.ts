@@ -135,13 +135,14 @@ export function foldActivity(input: {
       last.count += 1;
       last.subtitle = `${family.title} ×${last.count}`;
       last.steps.push(step.name);
+      if (step.ok === false) last.isDone = false;
       continue;
     }
     tasks.push({
       key: family.key,
       title: family.title,
       subtitle: family.title,
-      isDone: true,
+      isDone: step.ok !== false,
       count: 1,
       steps: [step.name],
     });
@@ -195,11 +196,22 @@ function stepsBetween(
   messages: readonly { role: string; toolCalls?: readonly unknown[] }[],
   start: number,
 ): ActivityStep[] {
+  // 先按 toolCallId 收起工具结果：**失败的调用必须标出来**。
+  // 不标的话卡片会把一次报错的调用算成"完成 1"，用户看到的就是"做完个屁"。
+  const failed = new Map<string, boolean>();
+  for (const message of messages) {
+    const shaped = message as { toolCallId?: unknown; content?: unknown };
+    if (typeof shaped.toolCallId !== "string") continue;
+    failed.set(shaped.toolCallId, isErrorResult(shaped.content));
+  }
   const steps: ActivityStep[] = [];
   for (const message of messages.slice(start)) {
     for (const call of message.toolCalls ?? []) {
       const name = toolNameOf(call);
-      if (name) steps.push({ name });
+      if (!name) continue;
+      const id = toolCallIdOf(call);
+      const known = id ? failed.get(id) : undefined;
+      steps.push(known === undefined ? { name } : { name, ok: !known });
     }
   }
   return steps;
@@ -210,6 +222,25 @@ function stepsBetween(
  * - `{ name }`               —— AG-UI 直出的形状
  * - `{ function: { name } }` —— OpenAI / CopilotKit 客户端给的形状（App 里就是这个）
  */
+/** 工具结果是不是错误信封（我们和 worker 的统一约定：`{ error: ... }`）。 */
+function isErrorResult(content: unknown): boolean {
+  if (typeof content !== "string") return false;
+  try {
+    const parsed = JSON.parse(content) as unknown;
+    return !!parsed && typeof parsed === "object" && "error" in (parsed as object);
+  } catch {
+    return false;
+  }
+}
+
+/** 工具调用 id：两种形状都认（`{ id }` / 直接带 id）。 */
+function toolCallIdOf(call: unknown): string | undefined {
+  const shaped = call as { id?: unknown; toolCallId?: unknown } | null | undefined;
+  if (typeof shaped?.id === "string") return shaped.id;
+  if (typeof shaped?.toolCallId === "string") return shaped.toolCallId;
+  return undefined;
+}
+
 export function toolNameOf(call: unknown): string {
   const shaped = call as { name?: unknown; function?: { name?: unknown } } | null | undefined;
   const nested = typeof shaped?.function?.name === "string" ? shaped.function.name : "";

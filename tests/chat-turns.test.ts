@@ -285,3 +285,17 @@ test("卡住的一轮会被看门狗判为中断，不会让 App 一直等", asy
   assert.equal(response.turn.status, "interrupted");
   assert.match(response.turn.error, /太久没有结果/);
 });
+
+// 2026-12-08 现场：客户端重复投递同一轮，runner 回空流，turn 被判 failed（23ms），
+// 随后自动续跑又撞上重复投递 —— 现在 runner 回 CUSTOM 标记，turn 按成功收口。
+test("重复投递被丢弃时，这一轮按成功收口而不是失败", () => {
+  const outcome = turnOutcome([
+    { type: "CUSTOM", name: "duplicate_turn", value: { messageId: "m-1" } },
+  ] as never);
+  assert.equal(outcome.status, "succeeded");
+});
+
+test("真正的空流仍然判失败（别把上面那条当成万能豁免）", () => {
+  const outcome = turnOutcome([] as never);
+  assert.equal(outcome.status, "failed");
+});

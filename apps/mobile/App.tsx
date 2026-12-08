@@ -29,6 +29,7 @@ import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-
 import type { Section, Workspace } from "../../packages/domain/src";
 import { AgentActivityScreen, AppsScreen, GoalsScreen, IdeasScreen } from "./src/agent-ui";
 import { pickActiveTask } from "./src/active-task";
+import { browserSite } from "./src/browser-address";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import {
   apiUrl,
@@ -232,7 +233,7 @@ export default function App() {
                     </Button>
                     <Text style={[s.small, { marginTop: 15 }]}>
                       填你的 OpenMuse 服务器地址（例如
-                      http://192.0.2.6:8787）。它会记在这台设备上。本地工作区无需密钥。
+                      http://10.7.0.6:8787）。它会记在这台设备上。本地工作区无需密钥。
                     </Text>
                   </Card>
                 )}
@@ -403,7 +404,14 @@ function WorkspaceShell({
   const agentName = data?.identity.name || "OpenMuse";
   // 本会话此刻在干什么（服务端每次工具调用都会更新）；没有就退回任务状态
   const live = data?.live?.find((activity) => activity.threadId === selection.id);
-  const liveStatus = live ? `${live.text}${live.detail ? ` · ${live.detail}` : ""}` : "";
+  // 顶栏是「现在在做什么」，不是地址栏：长 URL 会把一行状态撑成蓝色链接。
+  // 只留域名，点开详情再看完整地址。
+  const liveDetail = live?.detail
+    ? /^https?:\/\//i.test(live.detail)
+      ? browserSite(live.detail)
+      : live.detail
+    : "";
+  const liveStatus = live ? `${live.text}${liveDetail ? ` · ${liveDetail}` : ""}` : "";
   // 聊天出问题时，顶栏必须先说实话：否则会出现"屏幕上是红色报错、顶栏还说正在搜索"
   // 相位（runPhase）排在服务端活动之前：思考/出字只有客户端知道，且描述的就是眼前这轮
   const status =
@@ -525,29 +533,22 @@ function WorkspaceShell({
                 accessibilityRole="button"
                 accessibilityLabel={`通知：${pending} 条未读或待处理`}
                 onPress={() => open({ type: "notifications" })}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  height: 34,
-                  paddingHorizontal: 14,
-                  borderRadius: 19,
-                  backgroundColor: "transparent",
-                  overflow: "hidden",
-                  borderWidth: 1,
-                  borderColor: "rgba(19,38,49,0.06)",
-                  shadowColor: "#132631",
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.08,
-                  shadowRadius: 12,
-                  elevation: 2,
-                }}
+                style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
               >
-                <GlassLayer radius={19} />
-                <Bell size={16} strokeWidth={1.8} color={colors.text} />
-                <Text style={[s.small, { color: colors.text }]}>
-                  {pending > 0 ? `通知 · ${pending}` : "通知"}
-                </Text>
+                <Bell size={19} strokeWidth={1.8} color={colors.text} />
+                {pending > 0 && (
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: 9,
+                      right: 10,
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.blueDark,
+                    }}
+                  />
+                )}
               </Pressable>
             </View>
           </Animated.View>
@@ -703,50 +704,24 @@ function WorkspaceShell({
                   opacity: pressed ? 0.65 : 1,
                 })}
               >
-                <Mascot size={desktop ? 46 : 38} variant={data?.identity.avatar} glass />
-                {/* Muse 实测结构：中间是一张白色圆角卡片（头像叠在上沿），
-                    第二行可变——空闲是入口，干活时是"当前在做什么"。 */}
-                <View
-                  style={{
-                    // 叠得比之前多一点：头像像"坐在卡片上沿"，而不是贴纸一样浮在边上
-                    marginTop: -7,
-                    marginBottom: 7,
-                    paddingHorizontal: 14,
-                    paddingTop: 8,
-                    paddingBottom: 9,
-                    borderRadius: 18,
-                    // 改成玻璃：不再是不透明白底，底下滚动的文字能透出来（用户选的方案 1）
-                    backgroundColor: "transparent",
-                    overflow: "hidden",
-                    borderWidth: 1,
-                    borderColor: "rgba(19,38,49,0.06)",
-                    alignItems: "center",
-                    gap: 1,
-                    // Muse 实测：中间卡片是可变的窄卡片（名字 + 一行状态），不是信息堆栈；
-                    // 限宽是防止长状态把它撑成一条白带（这正是之前看起来像"白色块"的原因）。
-                    minWidth: 132,
-                    maxWidth: 188,
-                    shadowColor: "#132631",
-                    shadowOffset: { width: 0, height: 3 },
-                    shadowOpacity: 0.06,
-                    shadowRadius: 16,
-                    elevation: 2,
-                  }}
-                >
-                  <GlassLayer radius={18} />
-                  <Text
-                    style={{
-                      fontSize: 16,
-                      fontWeight: "600",
-                      color: colors.text,
-                      letterSpacing: -0.4,
-                    }}
-                  >
-                    {agentName}
-                  </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
-                    {status}
-                  </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Mascot size={24} variant={data?.identity.avatar} />
+                  <View style={{ maxWidth: 190 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 15,
+                        fontWeight: "600",
+                        color: colors.text,
+                        letterSpacing: -0.3,
+                      }}
+                    >
+                      {agentName}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
+                      {status}
+                    </Text>
+                  </View>
                 </View>
               </Pressable>
             </View>

@@ -512,10 +512,7 @@ function DictationWaveform({ levels }: { levels: readonly number[] }) {
  * 排队中每一条自己的状态（Muse 的消息级文案：`正在发送…` / `已发送`）。
  * 「点了发送却像没反应」就发生在这段：是排着、是在发、还是失败等重试，必须一眼看得出来。
  */
-function queuedStateLabel(message: QueuedMessage): string {
-  if (message.sending) return "正在发送…";
-  return message.attempts ? "发送失败，稍后自动重试" : "排队中";
-}
+
 
 /** 长按消息的操作菜单（复制 / 再次发送或分享为文本 / 回应 / 撤回）。 */
 function MessageActionsModal({
@@ -1622,7 +1619,11 @@ export function ChatScreen({
     ],
   );
 
-  // 空会话的开场：一句话 + 三个可点的例子（ListEmptyComponent）
+  // 空会话的开场。
+  //
+  // 原来这里是三句营销文案（28px）+ 三个写死的示例按钮：「在 Hacker News 上找点好东西」
+  // 「Summarize copilotkit.ai」「盯着某个网站」。第一个点了只是把一句没目标的指令丢进队列，
+  // 第三个其实是跳去「目标」页 —— 都在演一个不存在的功能，不如不放。
   const emptyState = (
     <View
       style={{
@@ -1631,40 +1632,17 @@ export function ChatScreen({
         justifyContent: "center",
         alignItems: "center",
         paddingVertical: 34,
-        gap: 15,
+        gap: 10,
       }}
     >
       <Text
-        style={{
-          fontSize: 28,
-          letterSpacing: -1,
-          color: colors.text,
-          textAlign: "center",
-          maxWidth: 350,
-        }}
+        style={{ fontSize: 20, letterSpacing: -0.5, color: colors.text, textAlign: "center" }}
       >
-        有人搭把手，生活多出很多空间。
+        有什么要我做的？
       </Text>
-      <Text style={[s.muted, { maxWidth: 320, textAlign: "center", lineHeight: 23 }]}>
-        说说你在想什么。我可以做计划、操作你的应用，也能用我的电脑帮忙。
+      <Text style={[s.muted, { maxWidth: 300, textAlign: "center", lineHeight: 21 }]}>
+        说一句就行：查资料、盯网页、整理文件、跑个流程。
       </Text>
-      <View style={{ width: "100%", maxWidth: 360, marginTop: 14, gap: 8 }}>
-        {[
-          {
-            text: "在 Hacker News 上找点好东西",
-            action: () => enqueue("逛逛 Hacker News 找点好东西"),
-          },
-          {
-            text: "Summarize copilotkit.ai",
-            action: () => enqueue("Summarize copilotkit.ai"),
-          },
-          { text: "盯着某个网站", action: () => navigate("goals") },
-        ].map((item) => (
-          <Button key={item.text} onPress={item.action}>
-            {item.text}
-          </Button>
-        ))}
-      </View>
     </View>
   );
 
@@ -1956,49 +1934,15 @@ export function ChatScreen({
             重试保存对话
           </Button>
         )}
-        {!!outbox.pending.length && (
-          <View style={{ padding: 12, gap: 6 }}>
-            <Text style={s.small}>
-              {outbox.paused ? "消息已暂缓" : "接下来"} · 发送前请保持应用在前台
-            </Text>
-            {outbox.pending.map((message) => (
-              <View key={message.id} style={[s.row, { gap: 8 }]}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text numberOfLines={2} style={s.muted}>
-                    {displayJevUserMessage(message.text, messages)}
-                  </Text>
-                  {/* 这一条自己的状态：排队中 / 正在发送… / 失败等重试（Muse 的活文案） */}
-                  <Text style={s.small}>{queuedStateLabel(message)}</Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove queued message: ${displayJevUserMessage(message.text, messages)}`}
-                  hitSlop={10}
-                  onPress={() => {
-                    queue.remove(message.id);
-                    choiceCompletions.current
-                      .get(message.id)
-                      ?.reject(new Error("Choice removed from queue."));
-                    choiceCompletions.current.delete(message.id);
-                  }}
-                  style={{ padding: 8 }}
-                >
-                  <X size={16} color={colors.muted} />
-                </Pressable>
-              </View>
-            ))}
-            {outbox.paused && (
-              <Button
-                small
-                disabled={busy || !!saveError}
-                onPress={() => {
-                  queue.resume();
-                  flush();
-                }}
-              >
-                发送排队中的消息
-              </Button>
-            )}
+        {/* 正在发的那条也留在这里（否则消息会闪一下消失），但**不再挂横幅文案**：
+            每次发消息都弹「接下来 · 发送前请保持应用在前台」，看着像出了故障。
+            只有真的有消息排在后面时才提示「排队中」。 */}
+        {/* 排队、重试、发送中都是我们和服务器之间的事，不摆给用户。
+            真正需要人知道的只有一种：**发不出去**（重试用尽或链路断了）。
+            这一轮在服务端本来就是持久化执行，回复会落库，App 回来按游标补拉即可。 */}
+        {outbox.pending.some((message) => !message.sending && (message.nextAt ?? 0) === 0) && (
+          <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
+            <Text style={s.small}>有消息没发出去，会自动重试</Text>
           </View>
         )}
         {picking && (

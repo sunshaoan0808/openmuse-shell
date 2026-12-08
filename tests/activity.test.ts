@@ -203,3 +203,42 @@ test("任务行摘要：重复合成 ×N，末尾跟用时", () => {
   );
   assert.equal(activitySummaryLine({ tasks: [{ title: "读工作区", count: 3 }] }), "读工作区 ×3");
 });
+
+// 2026-12-08 现场：一次「西安天气」跑动里 search_web 成功、browse_web 返回 {error}，
+// 卡片却显示「这次做完了 · 1 个任务 · 完成 1」。失败必须能从工具结果里读出来。
+test("工具结果里的 error 会把这一步标成失败", () => {
+  const messages = [
+    { role: "user", content: "西安的天气怎么样？" },
+    {
+      role: "assistant",
+      toolCalls: [
+        { id: "call-ok", type: "function", function: { name: "search_web", arguments: "{}" } },
+        { id: "call-bad", type: "function", function: { name: "browse_web", arguments: "{}" } },
+      ],
+    },
+    { role: "tool", toolCallId: "call-ok", content: '{"results":[]}' },
+    { role: "tool", toolCallId: "call-bad", content: '{"error":"The page could not be loaded"}' },
+  ];
+  const steps = stepsOfCurrentRun(messages);
+  assert.deepEqual(
+    steps.map((step) => [step.name, step.ok]),
+    [
+      ["search_web", true],
+      ["browse_web", false],
+    ],
+  );
+});
+
+test("有失败步骤时，那个任务不算完成", () => {
+  const activity = foldActivity({
+    steps: [
+      { name: "search_web", ok: true },
+      { name: "browse_web", ok: false },
+    ],
+    running: false,
+  });
+  // search_web 与 browse_web 属于不同类目 → 两行；失败的是第二行
+  assert.equal(activity.tasks.length, 2);
+  assert.equal(activity.tasks[0]?.isDone, true);
+  assert.equal(activity.tasks[1]?.isDone, false);
+});

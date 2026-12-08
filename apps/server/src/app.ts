@@ -647,11 +647,38 @@ export async function createApp(
       "conversations",
       conversationRecordId(threadId),
     );
-    const { messages, seq, tombstones } = messagesSince(
+    let { messages, seq, tombstones } = messagesSince(
       stored,
       conversationRecordId(threadId),
       since === undefined ? undefined : Number(since),
     );
+    // 全量读取时的回退：持久化运行器把这一轮的完整消息写在 `chat-messages`，
+    // 而这里读的是 `conversations`。流被中断时后者会停在一条只有 toolCalls、
+    // 没有正文的 assistant 上，客户端就永远看不到答案
+    //（实测：西安天气那条，conversations 2 条 / chat-messages 5 条）。
+    if (since === undefined && threadId) {
+      const durable = await db
+        .get<{ id: string; messages: { id: string; role: string; content?: unknown }[] }>(
+          owner,
+          "chat-messages",
+          threadId,
+        )
+        .catch(() => null);
+      const known = new Set(messages.map((message) => message.id));
+      const extra = (durable?.messages ?? []).filter((message) => !known.has(message.id));
+      if (extra.length > 0) {
+        const base = Math.max(seq, ...messages.map((message) => message.seq ?? 0));
+        messages = [
+          ...messages,
+          ...extra.map((message, index) => ({
+            ...(message as unknown as (typeof messages)[number]),
+            at: (message as { at?: string }).at ?? new Date().toISOString(),
+            seq: base + index + 1,
+          })),
+        ];
+        seq = base + extra.length;
+      }
+    }
     const turn = threadId ? await latestTurn(owner, threadId) : null;
     // tombstones 总是全量带上：增量里不含被撤回的消息，客户端靠它清掉本地副本（不复活）
     return c.json({ messages, seq, turn, tombstones });
