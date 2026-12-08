@@ -71,7 +71,7 @@ const FAMILIES: { key: string; title: string; tools: readonly string[] }[] = [
   {
     key: "context",
     title: "整理上下文",
-    tools: ["create_goal", "remember_fact", "search_history", "agent_status"],
+    tools: ["create_goal", "remember_fact", "search_history", "read_memory_file", "agent_status"],
   },
   {
     key: "workspace",
