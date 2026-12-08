@@ -41,7 +41,22 @@ export function computerTools(
       "computer_status",
       "Inspect the real Docker computer status and durable command receipts",
       z.object({}),
-      async () => computer.snapshot(owner),
+      async () => {
+        const snapshot = await computer.snapshot(owner);
+        // 只回最近几条、且截断输出：命令回执会越积越多，整包回传实测到过 81KB，
+        // 直接把任务的模型上下文撑爆（400: more tokens than the maximum context length）。
+        const commands = (snapshot.commands ?? []).slice(-5).map((command) => ({
+          id: command.id,
+          command: command.command.slice(0, 300),
+          status: command.status,
+          exitCode: command.exitCode,
+          truncated: command.truncated,
+          startedAt: command.startedAt,
+          stdout: (command.stdout ?? "").slice(0, 1200),
+          stderr: (command.stderr ?? "").slice(0, 400),
+        }));
+        return { ...snapshot, commands };
+      },
     ),
     tool(
       "start_computer",

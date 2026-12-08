@@ -1218,7 +1218,9 @@ export class AgentService {
           "file" as AgentArtifact["kind"],
           file.path,
           `${file.bytes} 字节 · 任务产出`,
-          { path: file.path, content: file.content, bytes: file.bytes },
+          file.base64
+            ? { path: file.path, base64: file.base64, mime: file.mime, bytes: file.bytes }
+            : { path: file.path, content: file.content, bytes: file.bytes },
           `file:${file.path}`,
         );
         ids.push(artifact.id);
@@ -1233,6 +1235,84 @@ export class AgentService {
       return ids.length;
     } catch (error) {
       backgroundFailure("salvage-sandbox-files", error);
+      return 0;
+    }
+  }
+
+  /**
+   * 把电脑容器里这一轮新写/改过的文件也收成产物。
+   *
+   * 沙箱回收只覆盖 workspace_* 工具；但模型更常用 write_computer_file /
+   * run_computer_command，文件落在容器的 /workspace（持久卷）——任务说「已生成」，
+   * App 里却没有。实测：PPT 任务 337 秒做出 23KB 的真 pptx，产物里只有 report。
+   *
+   * 只捡 ≤2MB、创建/修改时间晚于任务开始的文件，最多 10 个。
+   */
+  private async salvageComputerFiles(owner: string, task: AgentTask): Promise<number> {
+    if (!this.config.computerEnabled) return 0;
+    try {
+      const since = Math.floor(Date.parse(task.createdAt) / 1000) - 5;
+      const script = [
+        "cd /workspace 2>/dev/null || exit 0",
+        `find . -type f -newermt "@${since}" -size -2M ! -path './node_modules/*' ! -path './.git/*' 2>/dev/null | head -10 | while IFS= read -r f; do`,
+        `  printf '=== %s\\t%s\\t%s\\n' "$f" "$(file -b --mime-type "$f" 2>/dev/null || echo application/octet-stream)" "$(stat -c%s "$f" 2>/dev/null || echo 0)"`,
+        "  base64 -w0 \"$f\" 2>/dev/null; printf '\\n'",
+        "done",
+      ].join("\n");
+      const result = await this.computer.execute(owner, { command: script, cwd: "/workspace" });
+      const lines = (result.stdout ?? "").split("\n");
+      const found: { path: string; mime: string; bytes: number; base64: string }[] = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        const header = lines[i];
+        if (!header.startsWith("=== ")) continue;
+        const [rawPath, mime = "application/octet-stream", rawBytes = "0"] = header
+          .slice(4)
+          .split("\t");
+        const base64 = (lines[i + 1] ?? "").trim();
+        if (!rawPath || !base64) continue;
+        found.push({
+          path: rawPath.replace(/^\.\//, ""),
+          mime,
+          bytes: Number(rawBytes) || 0,
+          base64,
+        });
+      }
+      if (!found.length) return 0;
+      const ids: string[] = [];
+      for (const file of found) {
+        const isText =
+          file.bytes <= 200_000 &&
+          (file.mime.startsWith("text/") ||
+            // 容器里没有 `file` 命令时会一律回 octet-stream，按扩展名兜一手
+            /\.(md|txt|py|js|ts|tsx|json|csv|html|css|ya?ml|sh)$/i.test(file.path));
+        const data = isText
+          ? {
+              path: file.path,
+              content: Buffer.from(file.base64, "base64").toString("utf8"),
+              bytes: file.bytes,
+            }
+          : { path: file.path, base64: file.base64, mime: file.mime, bytes: file.bytes };
+        const artifact = await this.artifact(
+          owner,
+          task,
+          "file" as AgentArtifact["kind"],
+          file.path,
+          `${file.bytes} 字节 · 任务产出`,
+          data,
+          `computer:${file.path}`,
+        );
+        ids.push(artifact.id);
+      }
+      await this.db.compareAndSwap(
+        owner,
+        "tasks",
+        task.id,
+        {},
+        { artifactIds: [...new Set([...(task.artifactIds ?? []), ...ids])] },
+      );
+      return ids.length;
+    } catch (error) {
+      backgroundFailure("salvage-computer-files", error);
       return 0;
     }
   }
@@ -1266,6 +1346,10 @@ export class AgentService {
     } catch {
       // 收尾失败不影响任务终态；凭据有 sweep 兜底，沙箱目录有孤儿清理兜底
     }
+    // 沙箱之外还有电脑容器：模型常用 write_computer_file，文件落在那边的持久卷上
+    const computerSalvaged = await this.salvageComputerFiles(owner, saved);
+    if (computerSalvaged)
+      console.log(`[computer] 任务 ${saved.id.slice(0, 8)} 结束，${computerSalvaged} 个文件转成产物`);
     const task = await this.getTask(owner, saved.id);
     if (task.status === "succeeded") {
       await this.notify(

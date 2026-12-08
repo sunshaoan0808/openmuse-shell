@@ -838,9 +838,32 @@ function artifactKindLabel(kind: AgentArtifact["kind"]) {
  */
 function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
   const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
   const path = typeof artifact.data.path === "string" ? artifact.data.path : artifact.title;
+  const mime = typeof artifact.data.mime === "string" ? artifact.data.mime : "";
+  const base64 = typeof artifact.data.base64 === "string" ? artifact.data.base64 : "";
   const content = typeof artifact.data.content === "string" ? artifact.data.content : "";
   const shown = expanded ? content : content.slice(0, 1200);
+
+  // 二进制产物（pptx / pdf / 图片）：存到缓存再交系统面板，别在聊天里铺 base64。
+  async function saveBinary() {
+    if (busy || !base64) return;
+    setBusy(true);
+    try {
+      const FileSystem = await import("expo-file-system/legacy");
+      const Sharing = await import("expo-sharing");
+      const name = path.split("/").pop() || "artifact.bin";
+      const uri = `${FileSystem.cacheDirectory}${name}`;
+      await FileSystem.writeAsStringAsync(uri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      if (await Sharing.isAvailableAsync())
+        await Sharing.shareAsync(uri, mime ? { mimeType: mime } : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card style={{ gap: 10, backgroundColor: colors.card }}>
       <View style={s.between}>
@@ -848,22 +871,36 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
         <Chip>{artifactKindLabel("file")}</Chip>
       </View>
       <Text style={s.muted}>{artifact.summary}</Text>
-      <Text
-        selectable
-        style={{
-          fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-          fontSize: 12,
-          lineHeight: 18,
-          color: colors.text,
-        }}
-      >
-        {shown}
-        {content.length > shown.length ? "\n…" : ""}
-      </Text>
-      {content.length > shown.length && (
-        <Pressable accessibilityRole="button" onPress={() => setExpanded(true)} hitSlop={8}>
-          <Text style={{ color: colors.blueDark, fontSize: 12 }}>展开全文</Text>
+      {base64 ? (
+        <Pressable accessibilityRole="button" onPress={() => void saveBinary()} hitSlop={8}>
+          <Text style={{ color: colors.blueDark, fontSize: 13 }}>
+            {busy ? "正在准备…" : "保存 / 打开这个文件"}
+          </Text>
         </Pressable>
+      ) : (
+        <>
+          <Text
+            selectable
+            style={{
+              fontFamily: Platform.select({
+                ios: "Menlo",
+                android: "monospace",
+                default: "monospace",
+              }),
+              fontSize: 12,
+              lineHeight: 18,
+              color: colors.text,
+            }}
+          >
+            {shown}
+            {content.length > shown.length ? "\n…" : ""}
+          </Text>
+          {content.length > shown.length && (
+            <Pressable accessibilityRole="button" onPress={() => setExpanded(true)} hitSlop={8}>
+              <Text style={{ color: colors.blueDark, fontSize: 12 }}>展开全文</Text>
+            </Pressable>
+          )}
+        </>
       )}
     </Card>
   );
