@@ -16,8 +16,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createStore } from "../apps/server/src/db.ts";
 import {
   dedupeOwnerMemories,
-  planDedupe,
   type MemoryRecord,
+  planDedupe,
 } from "../apps/server/src/engine/memory-dedupe.ts";
 
 /** 允许直接跑而不必手动 source .env。 */
@@ -51,7 +51,9 @@ try {
   if (plan.absorbed.length === 0) {
     console.log("  ✓ 没有近重复，无需归并");
   } else {
-    console.log(`  发现 ${plan.absorbed.length} 条近重复，计划并入 ${plan.kept.length} 条保留项中的对应条目：`);
+    console.log(
+      `  发现 ${plan.absorbed.length} 条近重复，计划并入 ${plan.kept.length} 条保留项中的对应条目：`,
+    );
     for (const { dropped, keeper } of plan.absorbed) {
       console.log(`    「${dropped.text}」(${dropped.id.slice(0, 8)})`);
       console.log(`      → 并入「${keeper.text}」(${keeper.id.slice(0, 8)})`);
@@ -62,9 +64,13 @@ try {
     console.log("\n  （dry-run，未写库；确认无误后加 --apply 落地）");
   } else if (plan.absorbed.length > 0) {
     const result = await dedupeOwnerMemories(store, owner);
-    console.log(`\n  ✅ 已归并：${result.before} → ${result.after} 条，处理 ${result.merged.length} 组`);
+    console.log(
+      `\n  ✅ 已归并：${result.before} → ${result.after} 条，处理 ${result.merged.length} 组`,
+    );
     for (const group of result.merged) {
-      console.log(`    保留 ${group.kept.slice(0, 8)}，删除 ${group.dropped.map((id) => id.slice(0, 8)).join(", ")}`);
+      console.log(
+        `    保留 ${group.kept.slice(0, 8)}，删除 ${group.dropped.map((id) => id.slice(0, 8)).join(", ")}`,
+      );
     }
   }
 } finally {

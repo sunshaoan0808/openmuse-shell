@@ -35,7 +35,9 @@ const dataDir = process.env.PGLITE_DIR ?? resolve(ROOT, ".openmuse/postgres");
 const env = readFileSync(envFile, "utf8");
 const databaseUrl = env.match(/^DATABASE_URL=(.*)$/m)?.[1]?.trim();
 if (!databaseUrl?.startsWith("postgres")) {
-  throw new Error(`目标不是 Postgres（${envFile} 里的 DATABASE_URL）：迁移需要一个 postgres:// 连接串`);
+  throw new Error(
+    `目标不是 Postgres（${envFile} 里的 DATABASE_URL）：迁移需要一个 postgres:// 连接串`,
+  );
 }
 
 const source = new PGlite(dataDir);

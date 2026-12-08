@@ -43,9 +43,15 @@ if (!persona) {
   process.exit(2);
 }
 console.log(`  角色：${persona.meta.name}（${persona.meta.prototype}）`);
-console.log(`  光谱：${Object.entries(persona.meta.spectrum ?? {}).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+console.log(
+  `  光谱：${Object.entries(persona.meta.spectrum ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")}`,
+);
 
-const store = fakeStore({ "agent-settings/identity": { id: "identity", name: "柳如烟", personaId: "liuruyan" } });
+const store = fakeStore({
+  "agent-settings/identity": { id: "identity", name: "柳如烟", personaId: "liuruyan" },
+});
 const service = { db: store.db } as never;
 const owner = "local-user";
 
@@ -73,7 +79,9 @@ for (const [index, turn] of turns.entries()) {
 }
 
 const persisted = await loadEmotionState(service, owner);
-console.log(`\n  落盘状态：${persisted?.current} / ${persisted?.intensity} / ${persisted?.arc.state}`);
+console.log(
+  `\n  落盘状态：${persisted?.current} / ${persisted?.intensity} / ${persisted?.arc.state}`,
+);
 console.log(`  注入行：${emotionPromptLine(persisted) ?? "（平静，不注入）"}`);
 
 const context = await loadAssistantContext(service as never, owner);
@@ -81,4 +89,6 @@ console.log(`\n  提示词片段总长 ${context.block.length} 字符`);
 const lines = context.block.split("\n").filter((line) => line.includes("【"));
 console.log(`  片段中的结构标记：${lines.map((line) => line.slice(0, 30)).join(" | ")}`);
 console.log(`  情绪段是否已在片段里：${context.block.includes("【当前情绪】") ? "是" : "否"}`);
-console.log(`  情绪是否随角色光谱计算（contextLevel=2）：${persisted?.contextLevel === 2 ? "是" : "否"}`);
+console.log(
+  `  情绪是否随角色光谱计算（contextLevel=2）：${persisted?.contextLevel === 2 ? "是" : "否"}`,
+);

@@ -18,14 +18,17 @@ function loadEnvFile(path: string) {
     const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
     if (!match || line.trimStart().startsWith("#")) continue;
     const [, key, raw] = match;
-    if (process.env[key!] === undefined) process.env[key!] = raw!.trim().replace(/^["']|["']$/g, "");
+    if (process.env[key!] === undefined)
+      process.env[key!] = raw!.trim().replace(/^["']|["']$/g, "");
   }
 }
 loadEnvFile(new URL("../.env", import.meta.url).pathname);
 
 console.log(`  网关：${process.env.OPENAI_BASE_URL ?? "（未配置）"}`);
 console.log(`  沉淀模型：${process.env.SEDIMENT_MODEL ?? process.env.MODEL ?? "（未配置）"}`);
-console.log(`  key：${process.env.OPENAI_API_KEY ? `已配置 len=${process.env.OPENAI_API_KEY.length}` : "未配置"}`);
+console.log(
+  `  key：${process.env.OPENAI_API_KEY ? `已配置 len=${process.env.OPENAI_API_KEY.length}` : "未配置"}`,
+);
 console.log(`  超时：${Number(process.env.SEDIMENT_TIMEOUT_MS ?? 0) || "默认 30s"}`);
 
 /** 内存版存储，让这次验证不碰真实数据库。 */
@@ -53,7 +56,8 @@ const store = memoryStore([
   { id: "a".repeat(64), text: "我的代号是「白虎」。", temp: 2, source: "User confirmed in chat" },
 ]);
 
-const userText = "顺便说一下，我一般晚上十点以后写代码最顺，白天反而写不出来。另外以后叫我白虎就行。";
+const userText =
+  "顺便说一下，我一般晚上十点以后写代码最顺，白天反而写不出来。另外以后叫我白虎就行。";
 const assistantText = "明白了白虎，晚上十点以后是你的高效时段，我记下了。";
 
 console.log("\n  ---- 送给模型的提示词（前 300 字）----");

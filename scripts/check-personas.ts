@@ -28,7 +28,9 @@ for (const t of templates) {
   console.log(
     `  ${flag.padEnd(4)} ${t.id.padEnd(16)} ${String(t.meta.name ?? "").padEnd(8)} ${String(
       t.meta.prototype ?? "",
-    ).padEnd(6)} 光谱${Object.keys(t.meta.spectrum ?? {}).length}维 魅力${(t.meta.charm_layers as unknown[])?.length ?? 0}层`,
+    ).padEnd(
+      6,
+    )} 光谱${Object.keys(t.meta.spectrum ?? {}).length}维 魅力${(t.meta.charm_layers as unknown[])?.length ?? 0}层`,
   );
 }
 console.log(`  合计：${templates.length - bad} 通过 / ${bad} 有问题`);
@@ -37,10 +39,18 @@ console.log("\n=== 载入一个角色并拼提示词 ===");
 const p = loadPersona("hanqingxue");
 if (p) {
   const block = personaPromptBlock(p);
-  console.log(`  韩清雪：soul=${p.files.soul?.length}B genome=${p.files.genome?.length}B personality=${p.files.personality?.length}B`);
+  console.log(
+    `  韩清雪：soul=${p.files.soul?.length}B genome=${p.files.genome?.length}B personality=${p.files.personality?.length}B`,
+  );
   console.log(`  提示词片段 ${block.length} 字符 / 约 ${estimateTokens(block)} tokens`);
   console.log("  ---- 前 420 字 ----");
-  console.log(block.slice(0, 420).split("\n").map((l) => "  " + l).join("\n"));
+  console.log(
+    block
+      .slice(0, 420)
+      .split("\n")
+      .map((l) => `  ${l}`)
+      .join("\n"),
+  );
 }
 
 console.log("\n=== 温度模型 ===");
@@ -68,7 +78,8 @@ const pick = selectMemoriesForPrompt(memories, 12);
 console.log(
   `  预算 12 tokens → 取 ${pick.selected.length}/${memories.length} 条，用 ${pick.tokens} tokens，丢弃 ${pick.skipped} 条`,
 );
-for (const s of pick.selected) console.log(`    · ${s.text.slice(0, 40)} (${estimateTokens(s.text)} tok)`);
+for (const s of pick.selected)
+  console.log(`    · ${s.text.slice(0, 40)} (${estimateTokens(s.text)} tok)`);
 
 console.log("\n=== 边界 ===");
 console.log("  空角色 id →", loadPersona(null)?.id ?? "null", "（运行态角色）");

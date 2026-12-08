@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { loadAssistantContext } from "../apps/server/src/engine/assistant-context.ts";
-import { memoryTemperature, estimateTokens } from "../apps/server/src/engine/memory-temperature.ts";
+import { estimateTokens, memoryTemperature } from "../apps/server/src/engine/memory-temperature.ts";
 
 const file = process.argv[2] ?? "/tmp/memories.json";
 const personaId = process.argv[3] ?? "";
@@ -23,7 +23,8 @@ const memories = (Array.isArray(raw) ? raw : []).map((m) => ({
 console.log(`  读入真实记忆 ${memories.length} 条：`);
 for (const m of memories) {
   const ageDays = Math.round((Date.now() - Date.parse(m.createdAt)) / 86_400_000);
-  const label = memoryTemperature(m) === 3 ? "🔥燃烧" : memoryTemperature(m) === 2 ? "🌡️温热" : "❄️冷存";
+  const label =
+    memoryTemperature(m) === 3 ? "🔥燃烧" : memoryTemperature(m) === 2 ? "🌡️温热" : "❄️冷存";
   console.log(
     `    ${label}  ${ageDays} 天前  ${m.text.slice(0, 40)}  (${estimateTokens(m.text)} tok)`,
   );
@@ -39,13 +40,18 @@ const service = {
 
 const ctx = await loadAssistantContext(service, "local-user");
 console.log(`\n  personaId=${personaId || "(未绑定)"} → persona=${ctx.persona?.id ?? "null"}`);
-console.log(`  注入记忆 ${ctx.memoryCount} 条 / 约 ${ctx.memoryTokens} tokens；丢弃 ${ctx.memorySkipped} 条`);
+console.log(
+  `  注入记忆 ${ctx.memoryCount} 条 / 约 ${ctx.memoryTokens} tokens；丢弃 ${ctx.memorySkipped} 条`,
+);
 console.log(`  片段总长 ${ctx.block.length} 字符 / 约 ${estimateTokens(ctx.block)} tokens`);
 if (ctx.block) {
   console.log("  ---- 记忆部分 ----");
   const idx = ctx.block.indexOf("【长期记忆】");
   console.log(
-    (idx >= 0 ? ctx.block.slice(idx) : "（未生成记忆段）").split("\n").map((l) => `  ${l}`).join("\n"),
+    (idx >= 0 ? ctx.block.slice(idx) : "（未生成记忆段）")
+      .split("\n")
+      .map((l) => `  ${l}`)
+      .join("\n"),
   );
   if (ctx.persona) {
     console.log("  ---- 角色部分（前 200 字）----");

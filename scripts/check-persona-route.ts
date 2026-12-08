@@ -35,4 +35,6 @@ for (const p of list) {
 const expected = ["id", "name", "prototype", "avatar", "order", "spectrum", "charmLayers"];
 const missing = expected.filter((k) => !(k in (list[0] ?? {})));
 console.log(`  首条字段完备性：${missing.length ? `缺 ${missing.join(", ")}` : "✓ 全部齐备"}`);
-console.log(`  正文是否泄漏（不该有 SOUL/GENOME）：${JSON.stringify(list[0]).includes("SOUL") ? "✗ 泄漏" : "✓ 未带正文"}`);
+console.log(
+  `  正文是否泄漏（不该有 SOUL/GENOME）：${JSON.stringify(list[0]).includes("SOUL") ? "✗ 泄漏" : "✓ 未带正文"}`,
+);

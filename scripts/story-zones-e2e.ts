@@ -24,7 +24,10 @@ const BASE_HEADERS = { "content-type": "application/json" };
 
 const captured: string[] = [];
 let failures = 0;
-const fail = (msg: string) => { console.log(msg); failures++; };
+const fail = (msg: string) => {
+  console.log(msg);
+  failures++;
+};
 
 // ── 假上游：收请求、存下来、回一个合法的空回答 ──────────────────────
 const fake = createServer((req, res) => {
@@ -158,8 +161,12 @@ try {
       fail("  ✗ 对照用例：假上游没收到请求");
     } else {
       const b2 = captured[0];
-      const all = ["narrative", "status", "thoughts", "actions"].every((z) => b2.includes(`<${z}>`));
-      console.log(`  对照（未上报能力）请求体 ${b2.length} 字节 → 四分区齐全: ${all ? "是" : "否"}`);
+      const all = ["narrative", "status", "thoughts", "actions"].every((z) =>
+        b2.includes(`<${z}>`),
+      );
+      console.log(
+        `  对照（未上报能力）请求体 ${b2.length} 字节 → 四分区齐全: ${all ? "是" : "否"}`,
+      );
       if (all) console.log("  ✓ 旧客户端兼容：不报能力则下发全量");
       else fail("  ✗ 兼容性被破坏");
     }
@@ -191,7 +198,11 @@ try {
 
     // 新客户端：声明了 stats
     const newBody = await runOnce("p3-e2e-0000-0000-0000-000000000004", [
-      "narrative", "status", "thoughts", "actions", "stats",
+      "narrative",
+      "status",
+      "thoughts",
+      "actions",
+      "stats",
     ]);
     console.log(`  新客户端请求体 ${newBody.length} 字节`);
     const newHasStats = newBody.includes("<stats>");
