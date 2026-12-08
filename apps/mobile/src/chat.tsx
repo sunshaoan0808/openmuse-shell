@@ -45,6 +45,7 @@ import {
 import { z } from "zod";
 import type { ActionProposal } from "../../../packages/domain/src";
 import { RunActivityCard, stepsOfCurrentRun } from "./activity-card";
+import { orderByTurn } from "../../../packages/domain/src/turn-order";
 import { useAgentWorkspace } from "./agent-workspace";
 import { humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
@@ -1308,7 +1309,9 @@ export function ChatScreen({
       : null;
   // 记忆化：messages 不变时不重建数组 —— FlatList 靠 data 的身份判断要不要重刷各行
   const visible = useMemo(
-    () => messages.filter((m) => m.role === "user" || m.role === "assistant"),
+    // 晚到的回答按 turnOf 摆回它的问题下面：后台跑很久的那一轮，答案落库时只能追加到末尾，
+    // 中间用户又聊了别的，看起来就像"问了没答"。
+    () => orderByTurn(messages.filter((m) => m.role === "user" || m.role === "assistant")),
     [messages],
   );
   // 第一次拿到消息时只登记、不播动画（历史记录一次刷出几十条气泡并不好看）

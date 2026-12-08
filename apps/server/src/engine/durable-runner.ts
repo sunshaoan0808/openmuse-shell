@@ -15,6 +15,7 @@ import {
   catchError,
   defer,
   EMPTY,
+  finalize,
   from,
   mergeAll,
   mergeMap,
@@ -62,6 +63,22 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
   private readonly messages = new Map<string, Message[]>();
   /** 每个会话当前在跑的那一轮（用于去重与排队，避免 "Thread already running"）。 */
   private readonly inFlight = new Map<string, { messageId?: string; settled: Promise<void> }>();
+  /**
+   * 同步占位表：threadId → 正在跑的用户消息 id。
+   *
+   * 不能在 `await this.hydrating` 之后才判重：首次读库要几百毫秒，客户端超时重发
+   * （实测相隔 1 秒）会在占位之前双双通过检查，同一轮跑两遍、出两份答案。
+   * 所以进 run() 就先按 messageId 原子地占位，跑完再放。
+   */
+  private readonly claims = new Map<string, Set<string>>();
+  /**
+   * 当前轮的归属信息：这一轮跑出来的消息要记在"是哪条用户消息的问"名下。
+   *
+   * 没有它的话，后台跑了很久的那一轮，答案会追加在会话最末尾——用户往上翻是问题、
+   * 往下看是别的对话，中间隔了十几条（真机现场：问西安天气，中间又聊了「下午好」、
+   * 「检查环境」，答案落在最后，看起来像"问了没答"）。
+   */
+  private readonly turnOf = new Map<string, { userMessageId: string; startedAt: number }>();
   private readonly events = new Map<string, BaseEvent[]>();
   private readonly states = new Map<string, Record<string, unknown> | null>();
   private readonly hydrating: Promise<void>;
@@ -124,15 +141,33 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
     return [...byId.values()];
   }
 
+  /**
+   * 给"这一轮新长出来的消息"打上 turnOf：持久化时才做，避免动内存 runner 的对象。
+   * 老消息保持原样（undefined = 按原顺序渲染）。
+   */
+  private tagFreshMessages(threadId: string, messages: Message[]): Message[] {
+    const turn = this.turnOf.get(threadId);
+    if (!turn) return messages;
+    const stored = this.messages.get(threadId) ?? [];
+    const known = new Set(stored.map((message) => message.id));
+    return messages.map((message) =>
+      known.has(message.id)
+        ? message
+        : ({
+            ...message,
+            turnOf: turn.userMessageId,
+            turnStartedAt: turn.startedAt,
+          } as unknown as Message),
+    );
+  }
+
   private async persist(threadId: string): Promise<void> {
     try {
       const live = this.inner.listThreads().find((thread) => thread.id === threadId);
       const previous = this.threads.get(threadId);
       // 重启后内存 runner 是空的，直接覆盖会把历史抹掉——按 runId/消息 id 合并。
-      const messages = this.mergeMessages(
-        this.messages.get(threadId) ?? [],
-        this.inner.getThreadMessages(threadId),
-      );
+      const stored = this.messages.get(threadId) ?? [];
+      const messages = this.tagFreshMessages(threadId, this.mergeMessages(stored, this.inner.getThreadMessages(threadId)));
       const events = this.mergeEvents(
         this.events.get(threadId) ?? [],
         this.inner.getThreadEvents(threadId),
@@ -185,7 +220,52 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
     });
   }
 
+  /** 原子占位：true = 归我跑，false = 同一轮已在跑。 */
+  private claim(threadId: string, messageId: string): boolean {
+    const set = this.claims.get(threadId) ?? new Set<string>();
+    if (set.has(messageId)) return false;
+    set.add(messageId);
+    this.claims.set(threadId, set);
+    return true;
+  }
+
+  private releaseClaim(threadId: string, messageId: string | undefined): void {
+    if (!messageId) return;
+    const set = this.claims.get(threadId);
+    if (!set) return;
+    set.delete(messageId);
+    if (!set.size) this.claims.delete(threadId);
+  }
+
+  /**
+   * 重复投递的回应：模型不跑，但流必须合法 —— AG-UI 客户端要求首事件是 RUN_STARTED
+   * （真机报过 "First event must be RUN_STARTED"），末尾 RUN_FINISHED 收口，
+   * 中间的 CUSTOM 标记让 turnOutcome 认出去重、不判 failed。
+   */
+  private duplicateStream(
+    request: AgentRunnerRunRequest,
+    messageId: string,
+  ): Observable<BaseEvent> {
+    const runId = request.input.runId;
+    const events = [
+      { type: EventType.RUN_STARTED, threadId: request.threadId, runId },
+      { type: EventType.CUSTOM, name: "duplicate_turn", value: { messageId } },
+      { type: EventType.RUN_FINISHED, threadId: request.threadId, runId },
+    ] as unknown as BaseEvent[];
+    return from(events) as Observable<BaseEvent>;
+  }
+
   run(request: AgentRunnerRunRequest): Observable<BaseEvent> {
+    // 同步占位必须在任何 await 之前：见 claims 的注释。
+    const claimedMessageId = lastUserMessageId(request.input);
+    if (claimedMessageId && !this.claim(request.threadId, claimedMessageId)) {
+      console.log(
+        `[runner] 忽略重复的一轮 thread=${request.threadId} message=${claimedMessageId}（回复由游标补拉送达）`,
+      );
+      return this.duplicateStream(request, claimedMessageId);
+    }
+    if (claimedMessageId)
+      this.turnOf.set(request.threadId, { userMessageId: claimedMessageId, startedAt: Date.now() });
     return defer(() =>
       from(
         (async () => {
@@ -202,13 +282,18 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
             );
             // 不要回一个空流：调用方看到"零事件"会判成 failed（"上游没有返回任何内容"），
             // 进而触发自动续跑，又一次撞上重复投递 —— 实测 00:47:40 那条 turn 23ms 就"失败"了。
-            // 发一个 CUSTOM 标记，让 turnOutcome 认出这是重复投递、按成功收口。
+            // 也不能把 CUSTOM 当第一个事件：AG-UI 客户端要求首事件必须是 RUN_STARTED
+            // （真机报 "First event must be RUN_STARTED"）。所以按协议包一层：
+            // RUN_STARTED → CUSTOM(duplicate_turn) → RUN_FINISHED。
+            const runId = request.input.runId;
             return from([
+              { type: EventType.RUN_STARTED, threadId: request.threadId, runId },
               {
                 type: EventType.CUSTOM,
                 name: "duplicate_turn",
                 value: { messageId },
               },
+              { type: EventType.RUN_FINISHED, threadId: request.threadId, runId },
             ]) as unknown as typeof EMPTY;
           }
           // 同一会话已有另一轮在跑：等它结束再开始（原来的实现直接抛
@@ -246,7 +331,10 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
             }),
           );
         })(),
-      ).pipe(mergeAll()),
+      ).pipe(
+        mergeAll(),
+        finalize(() => this.releaseClaim(request.threadId, claimedMessageId)),
+      ),
     );
   }
 
