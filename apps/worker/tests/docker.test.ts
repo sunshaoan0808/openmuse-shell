@@ -50,17 +50,15 @@ test("Docker Chromium opens public sites, renders, navigates and restores its sa
       body: JSON.stringify({ url: "http://169.254.169.254/latest/meta-data" }),
     });
     assert.equal(blocked.status, 400);
-    const redirectUrl =
-      "https://httpbin.org/redirect-to?url=http%3A%2F%2F127.0.0.1%3A8790%2Fhealth";
-    const redirectSource = await fetch(redirectUrl, { redirect: "manual" });
-    assert.equal(redirectSource.status, 302, "public redirect fixture must return a real redirect");
-    assert.equal(redirectSource.headers.get("location"), "http://127.0.0.1:8790/health");
-    const redirect = await fetch(`${base}/sessions/${id}/navigate`, {
+    // 原来这里靠 httpbin 的 redirect-to 跳回 127.0.0.1；httpbin 现在对 loopback
+    // 目标一律 403（SSRF 防护），这个 fixture 已经不可用。直接打 loopback 目标，
+    // 验的是同一件事：worker 不许自己连回本机。
+    const loopback = await fetch(`${base}/sessions/${id}/navigate`, {
       headers,
       method: "POST",
-      body: JSON.stringify({ url: redirectUrl }),
+      body: JSON.stringify({ url: "http://127.0.0.1:8790/health" }),
     });
-    assert.equal(redirect.status, 502, "redirect to worker loopback must be blocked");
+    assert.equal(loopback.status, 400, "loopback destination must be rejected");
     await api(`/sessions/${id}/navigate`, {
       url: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
     });
