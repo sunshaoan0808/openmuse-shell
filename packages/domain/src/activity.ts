@@ -71,7 +71,7 @@ const FAMILIES: { key: string; title: string; tools: readonly string[] }[] = [
   {
     key: "context",
     title: "整理上下文",
-    tools: ["create_goal", "remember_fact", "agent_status"],
+    tools: ["create_goal", "remember_fact", "search_history", "agent_status"],
   },
   {
     key: "workspace",
@@ -293,6 +293,7 @@ const ACTION_TEXT: Record<string, string> = {
   delegate_task: "派活",
   create_goal: "定目标",
   remember_fact: "记一笔",
+  search_history: "翻聊天记录",
   site_account: "注册网站账户",
   agent_status: "看进展",
   save_document: "写文件",
