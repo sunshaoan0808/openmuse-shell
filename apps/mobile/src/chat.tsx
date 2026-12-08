@@ -49,7 +49,6 @@ import { orderByTurn } from "../../../packages/domain/src/turn-order";
 import { useAgentWorkspace } from "./agent-workspace";
 import { humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
-import { BackgroundUpdates } from "./background-updates";
 import { BrowserActionCard } from "./browser-action-card";
 import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { hasInAppCamera, InAppCamera } from "./camera-view";
@@ -845,8 +844,22 @@ export function ChatScreen({
     await saveCursor(threadId, result.seq ?? 0);
     for (const id of acknowledgedIds(incoming)) queue.remove(id);
     setLastTurn(result.turn ?? null);
+    // 续跑在服务端补出来的回答也算「这一轮好了」：把上一次的报错收掉。
+    // 之前只在下次发送时才 setError("")，于是界面上会一直挂着「上一轮出错了」，
+    // 而答案其实已经在上面的气泡里了（真机现场）。
+    if (incoming.some((m) => m.role === "assistant" && typeof m.content === "string" && m.content.trim()))
+      setError("");
     return result;
   }, [agent, api, threadId, queue]);
+  // 服务端的自动续跑不经过客户端：它跑完了，这边也没人主动拉。
+  // 所以「上一轮失败/中断」时每 5 秒补一次游标，把续跑出来的回答收进来；
+  // 一旦 lastTurn 变成别的状态，这个定时器自己就撤了。
+  useEffect(() => {
+    if (busy || agent.isRunning || !lastTurn) return;
+    if (!["failed", "interrupted"].includes(lastTurn.status)) return;
+    const timer = setInterval(() => void syncConversation().catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [busy, agent.isRunning, lastTurn, syncConversation]);
   useEffect(() => {
     if (!isReady) return;
     let active = true;
@@ -1705,7 +1718,6 @@ export function ChatScreen({
       />
       {/* 并行子任务：Muse 会在聊天里按行列出现在跑的子代理，我们的派活任务也回到这里 */}
       <RunningTasks />
-      {(!savedThreads || selection.id === mainId) && <BackgroundUpdates />}
       {(busy || agent.isRunning) && (
         <View
           accessibilityLabel="智能体正在工作"
