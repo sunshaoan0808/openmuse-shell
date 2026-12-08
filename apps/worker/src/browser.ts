@@ -504,7 +504,46 @@ export async function createBrowserManager(options: {
     };
     try {
       if (action === "click") await target().click({ timeout: 8_000 });
-      else if (action === "fill" && typeof text === "string" && text.length <= 10_000)
+      else if (action === "click_text" && typeof text === "string" && text.trim()) {
+        // 按可见文字点：注册/登录这类流程里 ref 会因为弹窗重绘而失效，
+        // 模型记着旧 ref 就会点到别的地方（实测点掉了注册弹窗）。
+        const label = text.trim().slice(0, 200);
+        const groups = [
+          page.getByRole("button", { name: label, exact: false }),
+          page.getByRole("link", { name: label, exact: false }),
+          page.getByText(label, { exact: false }),
+        ];
+        let clicked = false;
+        for (const group of groups) {
+          const count = await group.count().catch(() => 0);
+          for (let index = 0; index < Math.min(count, 5) && !clicked; index += 1) {
+            const element = group.nth(index);
+            if (!(await element.isVisible().catch(() => false))) continue;
+            await element.scrollIntoViewIfNeeded().catch(() => {});
+            try {
+              await element.click({ timeout: 4_000 });
+              clicked = true;
+            } catch {
+              // 被遮挡时退一步：强制点一次
+              try {
+                await element.click({ timeout: 3_000, force: true });
+                clicked = true;
+              } catch {
+                /* 下一个候选 */
+              }
+            }
+          }
+          if (clicked) break;
+        }
+        if (!clicked)
+          throw new WorkerError("ACTION_FAILED", `No clickable element with text "${label}"`);
+      } else if (action === "wait_text" && typeof text === "string" && text.trim()) {
+        // 等一句提示出现（「验证码已发送」「Too many requests」都算结果）
+        await page
+          .getByText(text.trim().slice(0, 200), { exact: false })
+          .first()
+          .waitFor({ state: "visible", timeout: 20_000 });
+      } else if (action === "fill" && typeof text === "string" && text.length <= 10_000)
         await target().fill(text, { timeout: 8_000 });
       else if (action === "select" && typeof option === "string" && option.length <= 200)
         await target().selectOption({ label: option }, { timeout: 8_000 });

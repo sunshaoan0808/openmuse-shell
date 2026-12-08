@@ -510,9 +510,19 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
       action: "external_write",
       outward: true,
       description:
-        "对页面元素执行一次动作并返回动作后的页面状态与元素列表。ref 用读取元素时给出的编号。常用组合：fill 输入框 → press Enter（或 click 提交按钮）；click 打开链接/按钮；select 选下拉项；scroll 看下面内容；back 回上一页。ref 失效（页面变了）就重新读一次元素。用户能看到这些操作，做完要如实说明实际发生了什么。",
+        "对页面元素执行一次动作并返回动作后的页面状态与元素列表。ref 用读取元素时给出的编号。ref 会随页面变化而失效：连续操作时用 click_text（按可见文字点）比记 ref 稳。常用组合：fill 输入框 → click_text 提交按钮；wait_text 等「验证码已发送」这类提示出现；click 打开链接/按钮；select 选下拉项；scroll 看下面内容；back 回上一页。ref 失效（页面变了）就重新读一次元素。用户能看到这些操作，做完要如实说明实际发生了什么。",
       parameters: z.object({
-        action: z.enum(["click", "fill", "select", "press", "scroll", "hover", "back"]),
+        action: z.enum([
+            "click",
+            "click_text",
+            "wait_text",
+            "fill",
+            "select",
+            "press",
+            "scroll",
+            "hover",
+            "back",
+          ]),
         ref: numberArg({ min: 1, max: 100_000, optional: true }).describe(
           "page_elements 返回的元素编号",
         ),
