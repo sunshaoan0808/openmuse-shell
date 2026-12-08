@@ -3,7 +3,6 @@ import { test } from "node:test";
 import type { ApprovalBackend } from "../apps/server/src/engine/approvals.ts";
 import {
   clearTaint,
-  markTaint,
   resetTaint,
   taintOf,
   taintReason,
