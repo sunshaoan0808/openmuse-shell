@@ -45,6 +45,9 @@ export function RunActivityCard({
   if (!activity.tasks.length) return null;
 
   const done = activity.tasks.filter((task) => task.isDone).length;
+  const unfinished = activity.tasks.length - done;
+  // 有动作失败时不能说「做完了」：现场是 search_web 成功、browse_web 报错，卡片却写「完成 1」。
+  const headline = running ? "正在干活" : unfinished > 0 ? "这次没全成" : "这次做完了";
   const durationMs = activity.durationMs ?? liveMs;
   const duration = durationMs === undefined ? undefined : formatDurationMs(durationMs);
 
@@ -52,11 +55,17 @@ export function RunActivityCard({
     <View style={[styles.card, style]}>
       <View style={s.between}>
         <View style={s.row}>
-          <View style={[styles.dot, running ? styles.dotActive : styles.dotDone]} />
-          <Text style={styles.head}>{running ? "正在干活" : "这次做完了"}</Text>
+          <View
+            style={[
+              styles.dot,
+              running ? styles.dotActive : unfinished > 0 ? styles.dotFail : styles.dotDone,
+            ]}
+          />
+          <Text style={styles.head}>{headline}</Text>
         </View>
         <Text style={s.small}>
           {activity.tasks.length} 个任务 · 完成 {done}
+          {unfinished > 0 ? ` · ${unfinished} 个没跑成` : ""}
           {duration ? ` · 用时 ${duration}` : ""}
         </Text>
       </View>
@@ -142,6 +151,7 @@ const styles = StyleSheet.create({
   },
   dot: { borderRadius: 4, height: 8, marginRight: 6, width: 8 },
   dotActive: { backgroundColor: colors.blueDark },
+  dotFail: { backgroundColor: "#C4553D" },
   dotDone: { backgroundColor: colors.line },
   head: { color: colors.text, fontSize: 13, fontWeight: "600", lineHeight: 18 },
   rows: { gap: 0 },
