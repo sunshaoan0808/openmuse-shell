@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { MessageSchema } from "@ag-ui/core";
@@ -14,6 +15,10 @@ import {
   metaFromHtml,
   proposalSchema,
 } from "../../../packages/domain/src/index.ts";
+import {
+  OPTIONAL_STORY_ZONE_NAMES,
+  STORY_ZONE_NAMES,
+} from "../../../packages/domain/src/story-zones.ts";
 import { ActionService } from "./actions.ts";
 import { agentConfigured, makeRuntime } from "./agent.ts";
 import { createAuth } from "./auth.ts";
@@ -35,22 +40,15 @@ import {
   turnOutcome,
   unsendMessage,
 } from "./chat-turns.ts";
-import { advanceEmotionFromTurn } from "./engine/assistant-context.ts";
-import { extractTurnTexts, sedimentTurnMemories } from "./engine/memory-sediment.ts";
 import { ComputerService, type DockerRunner } from "./computer.ts";
 import { computerRoutes } from "./computer-routes.ts";
 import { assertApiDeploymentConfig, type Config, intelligenceConfigured } from "./config.ts";
-import {
-  APPROVAL_MAX_LIMIT,
-  type ApprovalRecord,
-  isGrantScope,
-} from "./engine/approvals.ts";
-import {
-  getApprovalService,
-  recordApprovalDecision,
-} from "./engine/approval-store.ts";
 import { AUDIT_MAX_LIMIT, type AuditQuery, type Store } from "./db.ts";
+import { getApprovalService, recordApprovalDecision } from "./engine/approval-store.ts";
+import { APPROVAL_MAX_LIMIT, type ApprovalRecord, isGrantScope } from "./engine/approvals.ts";
+import { advanceEmotionFromTurn } from "./engine/assistant-context.ts";
 import { DurableAgentRunner } from "./engine/durable-runner.ts";
+import { extractTurnTexts, sedimentTurnMemories } from "./engine/memory-sediment.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError, errorBody } from "./errors.ts";
@@ -62,7 +60,6 @@ import { backgroundFailure } from "./log.ts";
 import { markdownToHtml, wrapHtmlDocument } from "./markdown-html.ts";
 import { publishRoutes } from "./publish.ts";
 import { rateLimit } from "./rate-limit.ts";
-import { OPTIONAL_STORY_ZONE_NAMES, STORY_ZONE_NAMES } from "../../../packages/domain/src/story-zones.ts";
 import { SearchService } from "./search.ts";
 import {
   conversationRecordId,
@@ -207,7 +204,7 @@ export async function createApp(
     if (!/\.(apk|aab)$/i.test(name) || !full.startsWith(path.resolve(dir) + path.sep)) {
       return c.text("不支持的文件", 404);
     }
-    let info;
+    let info: Stats;
     try {
       info = await stat(full);
     } catch {
@@ -386,8 +383,7 @@ export async function createApp(
   const readAudit: Handler<{ Variables: { owner: string } }> = async (c) => {
     const owner = c.get("owner");
     const query = auditQuerySchema.parse(c.req.query());
-    if (query.owner && query.owner !== owner)
-      throw new AppError("只能查看自己的审计记录。", 403);
+    if (query.owner && query.owner !== owner) throw new AppError("只能查看自己的审计记录。", 403);
     const filters: AuditQuery = {
       ...(query.threadId ? { threadId: query.threadId } : {}),
       ...(query.limit ? { limit: query.limit } : {}),
@@ -447,9 +443,7 @@ export async function createApp(
     return { approval: outcome.approval, grant: outcome.grant, downgraded: outcome.downgraded };
   };
   const denyFor = async (owner: string, id: string, body: unknown) => {
-    const { reason } = z
-      .object({ reason: z.string().trim().max(500).optional() })
-      .parse(body);
+    const { reason } = z.object({ reason: z.string().trim().max(500).optional() }).parse(body);
     const approvals = getApprovalService();
     if (!approvals) approvalBackendOr503();
     const approval: ApprovalRecord | null = await approvals.deny(owner, id, reason);
@@ -571,7 +565,12 @@ export async function createApp(
         // 剧本模式开关：按会话切换，agent 模式不受影响。
         storyMode: z.boolean().optional(),
         // 客户端渲染能力：只接受已知分区名，服务端据此只下发交集。
-        zones: z.array(z.enum([...STORY_ZONE_NAMES, ...OPTIONAL_STORY_ZONE_NAMES] as [string, ...string[]])).max(12).optional(),
+        zones: z
+          .array(
+            z.enum([...STORY_ZONE_NAMES, ...OPTIONAL_STORY_ZONE_NAMES] as [string, ...string[]]),
+          )
+          .max(12)
+          .optional(),
       })
       .parse(body ?? {});
     const thread = await ensureThread(c.get("owner"), c.req.param("id"), patch);

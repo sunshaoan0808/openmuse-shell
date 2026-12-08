@@ -35,6 +35,7 @@ import {
 } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import type { ActionProposal, Artifact, BrowserSession } from "../../../packages/domain/src";
+import { activitySummaryLine } from "../../../packages/domain/src/activity";
 import type {
   AgentArtifact,
   AgentMemory,
@@ -47,7 +48,6 @@ import type {
   RunEvent,
   TemporaryCredential,
 } from "../../../packages/domain/src/agent";
-import { activitySummaryLine } from "../../../packages/domain/src/activity";
 import { useAgentWorkspace } from "./agent-workspace";
 import {
   actionKindLabel,
@@ -508,7 +508,8 @@ export function TaskDetail({ taskId }: { taskId: string }) {
         const snapshot = await api.request<typeof workspace>("/api/workspace");
         action = snapshot.actions.find((item) => item.id === actionId);
       }
-      if (!action) throw new Error("这次复核还不可用（服务端暂时没返回这条复核）。等几秒刷新后重试。");
+      if (!action)
+        throw new Error("这次复核还不可用（服务端暂时没返回这条复核）。等几秒刷新后重试。");
       open({ type: "review", action });
       // 后台补新鲜度：复核面板若拿到更新的 hash 会自己换新，批准照旧能用
       void refreshWorkspace();
@@ -822,11 +823,13 @@ function display(value: unknown): string {
 /** 产物的中文类型名：枚举不该直接上屏（file → 文件，而不是 File）。 */
 function artifactKindLabel(kind: AgentArtifact["kind"]) {
   return (
-    { plan: "计划", comparison: "对比", report: "报告", finance: "账目", file: "文件" } as Record<
-      string,
-      string
-    >
-  )[kind] ?? kind;
+    (
+      { plan: "计划", comparison: "对比", report: "报告", finance: "账目", file: "文件" } as Record<
+        string,
+        string
+      >
+    )[kind] ?? kind
+  );
 }
 
 /**

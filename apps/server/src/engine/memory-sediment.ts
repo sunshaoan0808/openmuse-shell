@@ -17,10 +17,15 @@
  * 沉淀失败一律静默：它是后台优化，不能影响对话。
  */
 import { createHash } from "node:crypto";
-import { dedupeOwnerMemories, rememberMemory, type MemoryRecord, type MemoryStore } from "./memory-dedupe.ts";
-import { TEMP_WARM } from "./memory-temperature.ts";
 import { allowRewrite, tokenizeForCompare } from "./memory-adjudicate.ts";
+import {
+  dedupeOwnerMemories,
+  type MemoryRecord,
+  type MemoryStore,
+  rememberMemory,
+} from "./memory-dedupe.ts";
 import { appendMemoryLog, type MemoryLogWriter, type MemorySnapshot } from "./memory-log.ts";
+import { TEMP_WARM } from "./memory-temperature.ts";
 
 /**
  * 低于这个长度不沉淀。
@@ -30,7 +35,8 @@ import { appendMemoryLog, type MemoryLogWriter, type MemorySnapshot } from "./me
  */
 export const MIN_USER_CHARS = 5;
 /** 纯应答没有可记内容（长度闸门挡不住"好的好的""嗯嗯嗯"）。 */
-const ACK_PATTERN = /^(好的?|嗯+|哦+|啊+|可以|行|继续|谢谢|哈哈+|收到|明白|懂了|ok|okay|yes|no|thx)[。！!~～\s]*$/i;
+const ACK_PATTERN =
+  /^(好的?|嗯+|哦+|啊+|可以|行|继续|谢谢|哈哈+|收到|明白|懂了|ok|okay|yes|no|thx)[。！!~～\s]*$/i;
 /** 同一个 owner 的沉淀最小间隔，避免连发消息时每轮都调模型。 */
 export const MIN_INTERVAL_MS = 15_000;
 /** 单次补全的超时。 */
@@ -42,7 +48,9 @@ const MAX_ITEM_CHARS = 200;
 
 /** 确定性记忆 id：只由文本决定，跨轮稳定。 */
 export function memoryId(text: string): string {
-  return createHash("sha256").update(`memory:${JSON.stringify(text)}`).digest("hex");
+  return createHash("sha256")
+    .update(`memory:${JSON.stringify(text)}`)
+    .digest("hex");
 }
 
 /**
@@ -50,7 +58,9 @@ export function memoryId(text: string): string {
  * 也不放过最常见的几种形态。
  */
 /** 功能字（不含事实）：改写时必然出现，词表约束不该被它们绊倒。 */
-const FUNCTION_CHARS = new Set("的了是在我你他她它们和与把被就都也很会能要有不没吗呢吧给对从到之其于而且但所以这那".split(""));
+const FUNCTION_CHARS = new Set(
+  "的了是在我你他她它们和与把被就都也很会能要有不没吗呢吧给对从到之其于而且但所以这那".split(""),
+);
 
 /**
  * 改写文本里**凭空多出来的实义字**（§2.2 的"不许造词"落到单字层）。
@@ -127,9 +137,9 @@ export function parseSedimentPlan(raw: string, knownIds: string[] = []): Sedimen
         typeof item === "string"
           ? item
           : item && typeof item === "object"
-            ? (["fact", "text", "memory"] as const)
+            ? ((["fact", "text", "memory"] as const)
                 .map((field) => (item as Record<string, unknown>)[field])
-                .find((value): value is string => typeof value === "string") ?? ""
+                .find((value): value is string => typeof value === "string") ?? "")
             : "";
       const text = candidate.trim().slice(0, MAX_ITEM_CHARS);
       if (!text || looksLikeSecret(text)) continue;
@@ -235,7 +245,8 @@ async function defaultComplete(prompt: string): Promise<{ text?: string; error?:
       error?: { message?: string; code?: string };
     };
     // 网关会把上游错误包在 HTTP 200 里透传（顶层 error + 空 choices）—— 这种不能当"没有内容"放过
-    if (data?.error) return { error: `网关报错：${data.error.message ?? data.error.code ?? "未知"}` };
+    if (data?.error)
+      return { error: `网关报错：${data.error.message ?? data.error.code ?? "未知"}` };
     const text = data?.choices?.[0]?.message?.content;
     return text ? { text } : { error: "模型没有返回内容" };
   } catch (error) {
@@ -286,7 +297,10 @@ export async function sedimentTurnMemories(
     const { text, error } = await complete(prompt);
     if (error || !text) return { ...nothing, skipped: error ?? "没有输出" };
 
-    const plan = parseSedimentPlan(text, existing.map((memory) => memory.id));
+    const plan = parseSedimentPlan(
+      text,
+      existing.map((memory) => memory.id),
+    );
     if (!plan.add.length && !plan.revise.length) return { ...nothing, skipped: "没有值得记的内容" };
 
     const added: SedimentOutcome["added"] = [];

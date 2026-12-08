@@ -149,7 +149,12 @@ test("socksTunnel：无认证上游也能用（覆盖 greeting 与 CONNECT 合�
     await fake.close();
     await echo.close();
   });
-  const socket = await socksTunnel({ host: "127.0.0.1", port: fake.port, username: "", password: "" }, "1.1.1.1", 80, 4);
+  const socket = await socksTunnel(
+    { host: "127.0.0.1", port: fake.port, username: "", password: "" },
+    "1.1.1.1",
+    80,
+    4,
+  );
   t.after(() => socket.destroy());
   socket.write(Buffer.from("ping"));
   const [reply] = await once(socket, "data");
@@ -165,7 +170,12 @@ test("socksTunnel：认证被拒时抛错，不留下半个隧道", async (t) =>
     await echo.close();
   });
   await assert.rejects(
-    socksTunnel({ host: "127.0.0.1", port: fake.port, username: "openmuse", password: "wrong" }, "1.1.1.1", 443, 4),
+    socksTunnel(
+      { host: "127.0.0.1", port: fake.port, username: "openmuse", password: "wrong" },
+      "1.1.1.1",
+      443,
+      4,
+    ),
     /authentication rejected/,
   );
 });

@@ -361,9 +361,27 @@ test("when every backend fails the error names the fix", async () => {
 
 test("反爬/验证页识别：拦下真实出现过的拦截页，不误伤正文", () => {
   // 线上实测抓到的拦截页
-  assert.equal(looksBlocked("Security | Glassdoor", "Help Us Protect Glassdoor Glassdoor uses advanced security systems to keep our site safe and prevent misuse"), true);
-  assert.equal(looksBlocked("Reddit - Prove your humanity", "Prove your humanity We're committed to safety and security. But not for bots."), true);
-  assert.equal(looksBlocked("", "You've been blocked by network security. To continue, log in to your Reddit account"), true);
+  assert.equal(
+    looksBlocked(
+      "Security | Glassdoor",
+      "Help Us Protect Glassdoor Glassdoor uses advanced security systems to keep our site safe and prevent misuse",
+    ),
+    true,
+  );
+  assert.equal(
+    looksBlocked(
+      "Reddit - Prove your humanity",
+      "Prove your humanity We're committed to safety and security. But not for bots.",
+    ),
+    true,
+  );
+  assert.equal(
+    looksBlocked(
+      "",
+      "You've been blocked by network security. To continue, log in to your Reddit account",
+    ),
+    true,
+  );
   assert.equal(looksBlocked("Just a moment...", "Enable JavaScript and cookies to continue"), true);
   assert.equal(looksBlocked("", "请稍候，正在验证您的浏览器"), true);
 
@@ -376,7 +394,10 @@ test("反爬/验证页识别：拦下真实出现过的拦截页，不误伤正�
     false,
   );
   assert.equal(
-    looksBlocked("Retrieval-augmented generation - Wikipedia", "RAG combines an information retrieval component with a text generator model to reduce hallucinations."),
+    looksBlocked(
+      "Retrieval-augmented generation - Wikipedia",
+      "RAG combines an information retrieval component with a text generator model to reduce hallucinations.",
+    ),
     false,
   );
 });

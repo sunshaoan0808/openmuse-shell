@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { createStore, type Store } from "../apps/server/src/db.ts";
-import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   attachApprovalStore,
   getApprovalService,
@@ -15,10 +14,11 @@ import {
 } from "../apps/server/src/engine/approval-store.ts";
 import {
   APPROVAL_TTL_MS,
-  approvalExpiresAt,
   type ApprovalRecord,
+  approvalExpiresAt,
   isApprovalExpired,
 } from "../apps/server/src/engine/approvals.ts";
+import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 
 const T0 = Date.parse("2026-03-01T08:00:00.000Z");
 const INSTANCE = "p2b-expiry-instance";

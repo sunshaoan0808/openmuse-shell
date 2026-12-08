@@ -8,12 +8,7 @@
  * 只是审计退回「只有控制台那一行」—— 那行本来就有（`tool-executor.ts` 里一字未改）。
  */
 import type { Store } from "../db.ts";
-import {
-  type AuditEvent,
-  type AuditSink,
-  flushAuditSink,
-  setAuditSink,
-} from "./tool-executor.ts";
+import { type AuditEvent, type AuditSink, flushAuditSink, setAuditSink } from "./tool-executor.ts";
 
 /**
  * 造一个落库 sink。返回的 sink 自己吞掉所有失败：

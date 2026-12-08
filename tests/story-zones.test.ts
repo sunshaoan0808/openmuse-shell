@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_STORY_ZONES,
-  type ZoneSpec,
   parseStoryReply,
   shouldRenderZones,
+  type ZoneSpec,
   zoneInstructions,
 } from "../packages/domain/src/story-zones.ts";
 

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dedupeOwnerMemories,
+  type MemoryRecord,
   normalizeMemoryText,
   planDedupe,
   rememberMemory,
-  type MemoryRecord,
 } from "../apps/server/src/engine/memory-dedupe.ts";
 
 /** 内存版存储：只实现去重逻辑用到的那三个方法。 */
@@ -36,7 +36,10 @@ test("normalizeMemoryText 抹掉排版差异，但不吞掉内容", () => {
   assert.equal(normalizeMemoryText("Ｈｅｌｌｏ！"), "hello");
   assert.equal(normalizeMemoryText("（备注）—— A、B"), "备注ab");
   // 内容不同就不能归一
-  assert.notEqual(normalizeMemoryText("我的代号是「白虎」。"), normalizeMemoryText("我的代号是「青龙」。"));
+  assert.notEqual(
+    normalizeMemoryText("我的代号是「白虎」。"),
+    normalizeMemoryText("我的代号是「青龙」。"),
+  );
   // 数字/字母大小写以外的差异要保留
   assert.notEqual(normalizeMemoryText("温度 20 度"), normalizeMemoryText("温度 21 度"));
 });

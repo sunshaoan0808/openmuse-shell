@@ -76,12 +76,24 @@ const FAMILIES: { key: string; title: string; tools: readonly string[] }[] = [
   {
     key: "workspace",
     title: "整理文件",
-    tools: ["workspace_read_file", "workspace_write_file", "workspace_edit_file", "workspace_list_files"],
+    tools: [
+      "workspace_read_file",
+      "workspace_write_file",
+      "workspace_edit_file",
+      "workspace_list_files",
+    ],
   },
   {
     key: "artifact",
     title: "产出文件",
-    tools: ["save_document", "import_pdf", "inspect_pdf", "fill_pdf", "save_artifact", "finish_task"],
+    tools: [
+      "save_document",
+      "import_pdf",
+      "inspect_pdf",
+      "fill_pdf",
+      "save_artifact",
+      "finish_task",
+    ],
   },
   {
     key: "computer",
@@ -316,7 +328,9 @@ export function activitySummaryLine(activity: {
   tasks: readonly { title: string; count: number }[];
   durationMs?: number;
 }): string {
-  const parts = activity.tasks.map((task) => (task.count > 1 ? `${task.title} ×${task.count}` : task.title));
+  const parts = activity.tasks.map((task) =>
+    task.count > 1 ? `${task.title} ×${task.count}` : task.title,
+  );
   if (activity.durationMs !== undefined) parts.push(formatDurationMs(activity.durationMs));
   return parts.join(" · ");
 }

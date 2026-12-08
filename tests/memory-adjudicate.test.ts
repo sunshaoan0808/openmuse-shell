@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  allowRewrite,
+  isUserAuthored,
+  planRemoval,
+  protectedIds,
   tokenizeForCompare,
   unknownWords,
-  allowRewrite,
-  planRemoval,
-  isUserAuthored,
-  protectedIds,
 } from "../apps/server/src/engine/memory-adjudicate.ts";
 
 test("tokenizeForCompare：英文词小写", () => {
@@ -117,10 +117,7 @@ test("isUserAuthored：REST 写入（source: You）算用户手写", () => {
 });
 
 test("isUserAuthored：文本含 <!-- locked --> 算用户手写", () => {
-  assert.equal(
-    isUserAuthored({ source: "自动沉淀", text: "hello <!-- locked -->" }),
-    true
-  );
+  assert.equal(isUserAuthored({ source: "自动沉淀", text: "hello <!-- locked -->" }), true);
 });
 
 test("protectedIds：正确挑出用户手写 id", () => {

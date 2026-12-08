@@ -51,19 +51,19 @@ export class AppError extends Error {
               ? "NOT_FOUND"
               : status === 409
                 ? "CONFLICT"
-                // 410 Gone（P2b §2.3：待审批超时作废）没有独立 code，归到 NOT_FOUND ——
-                // 客户端的分支本来就是"这条东西不再可用了"，status 才是它要区分的那个。
-                : status === 410
+                : // 410 Gone（P2b §2.3：待审批超时作废）没有独立 code，归到 NOT_FOUND ——
+                  // 客户端的分支本来就是"这条东西不再可用了"，status 才是它要区分的那个。
+                  status === 410
                   ? "NOT_FOUND"
-                : status === 413
-                  ? "PAYLOAD_TOO_LARGE"
-                  : status === 422
-                    ? "UNPROCESSABLE"
-                    : status === 502 || status === 503
-                      ? "UPSTREAM_UNAVAILABLE"
-                      : status === 500
-                        ? "INTERNAL"
-                        : "BAD_REQUEST");
+                  : status === 413
+                    ? "PAYLOAD_TOO_LARGE"
+                    : status === 422
+                      ? "UNPROCESSABLE"
+                      : status === 502 || status === 503
+                        ? "UPSTREAM_UNAVAILABLE"
+                        : status === 500
+                          ? "INTERNAL"
+                          : "BAD_REQUEST");
     this.retryable = status === 429 || status === 502 || status === 503;
   }
 }

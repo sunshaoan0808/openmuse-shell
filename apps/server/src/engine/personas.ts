@@ -11,7 +11,7 @@
  * 分层的关键不是"多几个文件"，而是**可变性分级**：GENOME 是出厂设定（改动需明确确认）、
  * SOUL/PERSONALITY 会随相处成长、EMOTION 是即时状态、USER/MEMORY 是不断累积的上下文。
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentPersonaSummary } from "../../../../packages/domain/src/agent.ts";
@@ -130,7 +130,9 @@ export function validateTemplateMeta(meta: PersonaMeta, dirName: string): string
   const keys = meta.spectrum ? Object.keys(meta.spectrum) : [];
   if (!meta.spectrum) errors.push("缺少 spectrum");
   else {
-    const missing = PERSONA_SPECTRUM_KEYS.filter((k) => !(k in (meta.spectrum as Record<string, number>)));
+    const missing = PERSONA_SPECTRUM_KEYS.filter(
+      (k) => !(k in (meta.spectrum as Record<string, number>)),
+    );
     const extra = keys.filter((k) => !(PERSONA_SPECTRUM_KEYS as readonly string[]).includes(k));
     if (missing.length) errors.push(`spectrum 缺少维度：${missing.join(", ")}`);
     if (extra.length) errors.push(`spectrum 含未定义维度：${extra.join(", ")}`);
@@ -277,7 +279,8 @@ export function personaPromptBlock(persona: LoadedPersona | null): string {
   if (styles.length) head.push(...styles);
 
   const body: string[] = [];
-  if (persona.files.genome) body.push(`## GENOME（出厂设定，未经明确确认不得改写）\n${persona.files.genome.trim()}`);
+  if (persona.files.genome)
+    body.push(`## GENOME（出厂设定，未经明确确认不得改写）\n${persona.files.genome.trim()}`);
   if (persona.files.soul) body.push(`## SOUL\n${persona.files.soul.trim()}`);
   if (persona.files.personality) body.push(`## PERSONALITY\n${persona.files.personality.trim()}`);
   if (persona.files.identity) body.push(`## IDENTITY\n${persona.files.identity.trim()}`);

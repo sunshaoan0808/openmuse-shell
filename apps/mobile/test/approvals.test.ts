@@ -76,7 +76,9 @@ test("parseApprovals：返回体不是 { approvals: [] } 时安静给空列表�
 
 test("parseApprovals：字段缺失给兜底（reason/risk/threadId/requestedAt 可缺）", () => {
   const [only] = parseApprovals({
-    approvals: [row({ reason: undefined, risk: undefined, threadId: undefined, requestedAt: undefined })],
+    approvals: [
+      row({ reason: undefined, risk: undefined, threadId: undefined, requestedAt: undefined }),
+    ],
   });
   assert.equal(only.reason, null);
   assert.equal(only.risk, null);

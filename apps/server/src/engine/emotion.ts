@@ -21,7 +21,22 @@
 
 /** 情感 → 触发关键词。顺序即遍历顺序，与上游一致。 */
 export const EMOTION_KEYWORDS: Record<string, string[]> = {
-  开心: ["谢谢", "太好了", "棒", "厉害", "优秀", "哈哈", "开心", "喜欢", "爱", "赞", "不错", "牛", "👍", "😄"],
+  开心: [
+    "谢谢",
+    "太好了",
+    "棒",
+    "厉害",
+    "优秀",
+    "哈哈",
+    "开心",
+    "喜欢",
+    "爱",
+    "赞",
+    "不错",
+    "牛",
+    "👍",
+    "😄",
+  ],
   感动: ["感动", "温暖", "心疼", "谢谢你", "辛苦了", "默默付出", "不离不弃", "懂我", "真好"],
   思念: ["想", "想念", "好久", "回来", "等待", "盼", "牵挂", "不在", "多久"],
   担忧: ["担心", "害怕", "焦虑", "急", "问题", "出错了", "失败", "报错", "错误", "bug"],
@@ -119,8 +134,15 @@ export function detectNegation(text: string, keywordPos: number): boolean {
 }
 
 /** 强度修饰：窗口取关键词前 6 / 后 8 字符，窗口内所有修饰符相乘。 */
-export function detectIntensityModifier(text: string, keywordPos: number, keywordLength: number): number {
-  const near = text.slice(Math.max(0, keywordPos - 6), Math.min(text.length, keywordPos + keywordLength + 8));
+export function detectIntensityModifier(
+  text: string,
+  keywordPos: number,
+  keywordLength: number,
+): number {
+  const near = text.slice(
+    Math.max(0, keywordPos - 6),
+    Math.min(text.length, keywordPos + keywordLength + 8),
+  );
   let modifier = 1;
   for (const [word, factor] of Object.entries(INTENSITY_MODIFIERS)) {
     if (near.includes(word)) modifier *= factor;
@@ -307,8 +329,14 @@ export function applyEmotionUpdate(
     arcState = "transitioning";
   }
 
-  const arcHistory = [...current.arc.history, { emotion: analysis.emotion, intensity: round2(finalIntensity), at }].slice(-10);
-  const history = [...current.history, { emotion: current.current, intensity: round2(current.intensity), at }].slice(-20);
+  const arcHistory = [
+    ...current.arc.history,
+    { emotion: analysis.emotion, intensity: round2(finalIntensity), at },
+  ].slice(-10);
+  const history = [
+    ...current.history,
+    { emotion: current.current, intensity: round2(current.intensity), at },
+  ].slice(-20);
 
   return {
     current: analysis.emotion,

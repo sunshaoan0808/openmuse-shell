@@ -31,7 +31,7 @@ export async function shareArtifactToSystem(api: MuseApi, file: Artifact): Promi
   if (shareBusy) return; // 正在分享：忽略重复触发（连点两下不该报错）
   shareBusy = true;
   try {
-  // 扩展名与类型要跟着文件走：之前一律存成 .pdf 并声明 PDF，文本文件分享出去会是坏文件
+    // 扩展名与类型要跟着文件走：之前一律存成 .pdf 并声明 PDF，文本文件分享出去会是坏文件
     const extension = shareExtensionFor(file);
     const target = `${FileSystem.cacheDirectory}${file.id}.${extension}`;
     await FileSystem.downloadAsync(api.url(contentPath(file)), target, {

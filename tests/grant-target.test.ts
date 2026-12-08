@@ -15,19 +15,19 @@ import {
   setApprovalRuntime,
 } from "../apps/server/src/engine/approval-store.ts";
 import {
-  type GrantRecord,
   type GrantQuery,
+  type GrantRecord,
   grantApplies,
   normalizeGrant,
   normalizeTargets,
 } from "../apps/server/src/engine/approvals.ts";
+import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   getApprovalBackend,
   runToolCall,
   setApprovalBackend,
   type ToolPolicy,
 } from "../apps/server/src/engine/tool-executor.ts";
-import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 
 const T0 = Date.parse("2026-03-01T08:00:00.000Z");
 const INSTANCE = "p2b-instance-a";
@@ -81,7 +81,14 @@ function grant(over: Partial<GrantRecord> = {}): GrantRecord {
 }
 
 function query(over: Partial<GrantQuery> = {}): GrantQuery {
-  return { owner: "p2b-alice", tool: "web_fetch", threadId: "t-a", nowMs: T0, instanceId: INSTANCE, ...over };
+  return {
+    owner: "p2b-alice",
+    tool: "web_fetch",
+    threadId: "t-a",
+    nowMs: T0,
+    instanceId: INSTANCE,
+    ...over,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -118,11 +125,17 @@ test("§2.1 脏行归一化：缺 target 字段的旧记录退化成「不限定
 // ---------------------------------------------------------------------------
 
 test("§2.1 限定目标的授权：放行同目标", () => {
-  assert.equal(grantApplies(grant({ target: "example.com" }), query({ target: "example.com" })), true);
+  assert.equal(
+    grantApplies(grant({ target: "example.com" }), query({ target: "example.com" })),
+    true,
+  );
 });
 
 test("§2.1 限定目标的授权：不放行别的目标", () => {
-  assert.equal(grantApplies(grant({ target: "example.com" }), query({ target: "other.example" })), false);
+  assert.equal(
+    grantApplies(grant({ target: "example.com" }), query({ target: "other.example" })),
+    false,
+  );
 });
 
 test("§2.1 限定目标的授权：不放行「没有目标」的调用（那是另一种调用形状）", () => {
@@ -255,7 +268,10 @@ test("§2.1 多目标缺授权时，登记的那条审批理由里点名缺的�
       return null;
     },
     async registerApproval(request) {
-      registered.push({ reason: request.reason, ...(request.targets ? { targets: request.targets } : {}) });
+      registered.push({
+        reason: request.reason,
+        ...(request.targets ? { targets: request.targets } : {}),
+      });
       return null; // 返回 null = 登记失败 → 咽喉退回直接拒批（不影响本用例要看的字段）
     },
   });

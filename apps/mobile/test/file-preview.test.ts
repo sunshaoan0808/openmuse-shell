@@ -123,6 +123,10 @@ test("详情面板正文开启嵌套滚动，让自滚动子视图先吃手势",
     "BrowserConsole.native.tsx",
   ]) {
     const src = strip(readFileSync(join(import.meta.dirname, "..", "src", viewer), "utf8"));
-    assert.match(src, /<WebView[\s\S]*?nestedScrollEnabled/, `${viewer} 的 WebView 应开启 nestedScrollEnabled`);
+    assert.match(
+      src,
+      /<WebView[\s\S]*?nestedScrollEnabled/,
+      `${viewer} 的 WebView 应开启 nestedScrollEnabled`,
+    );
   }
 });

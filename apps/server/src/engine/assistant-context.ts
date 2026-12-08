@@ -10,14 +10,18 @@ import type { AgentIdentity, AgentMemory } from "../../../../packages/domain/src
 import {
   analyzeEmotion,
   applyEmotionUpdate,
-  emotionPromptLine,
   type EmotionState,
+  emotionPromptLine,
 } from "./emotion.ts";
-import { applyTemperatureDecay, estimateTokens, selectMemoriesForPrompt } from "./memory-temperature.ts";
 import { extractTurnTexts } from "./memory-sediment.ts";
+import {
+  applyTemperatureDecay,
+  estimateTokens,
+  selectMemoriesForPrompt,
+} from "./memory-temperature.ts";
 import { type LoadedPersona, loadPersona, personaPromptBlock } from "./personas.ts";
-import { DEFAULT_STORY_ZONES, type ZoneSpec, zoneInstructions } from "./story-zones.ts";
 import type { AgentService } from "./service.ts";
+import { DEFAULT_STORY_ZONES, type ZoneSpec, zoneInstructions } from "./story-zones.ts";
 
 /**
  * 注入提示词的记忆 token 预算。超出的低温柔（冷存）记忆不进 prompt ——
@@ -98,7 +102,13 @@ export async function maybeDecayMemories(service: AgentService, owner: string): 
   try {
     const memories = await service.db.list<AgentMemory>(owner, "memories");
     const { patches } = applyTemperatureDecay(
-      memories.map((m) => ({ id: m.id, text: m.text, date: m.createdAt, source: m.source, temp: m.temp })),
+      memories.map((m) => ({
+        id: m.id,
+        text: m.text,
+        date: m.createdAt,
+        source: m.source,
+        temp: m.temp,
+      })),
     );
     for (const patch of patches) {
       const original = memories.find((m) => m.id === patch.id);
@@ -128,7 +138,13 @@ export function memoryPromptBlock(
 } {
   if (!memories.length) return { text: "", items: [], used: 0, skipped: 0, tokens: 0 };
   const { selected, skipped, tokens } = selectMemoriesForPrompt(
-    memories.map((m) => ({ id: m.id, text: m.text, date: m.createdAt, source: m.source, temp: m.temp })),
+    memories.map((m) => ({
+      id: m.id,
+      text: m.text,
+      date: m.createdAt,
+      source: m.source,
+      temp: m.temp,
+    })),
     budgetTokens,
   );
   const items = selected.map((m) => ({ id: m.id, text: m.text, source: m.source ?? "" }));

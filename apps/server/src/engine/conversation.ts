@@ -4,22 +4,21 @@ import { AbstractAgent } from "@ag-ui/client";
 import { type BaseEvent, EventType, type RunAgentInput } from "@ag-ui/core";
 import { Observable } from "rxjs";
 import { jevActionPrefix, parseJevAction } from "../../../../packages/domain/src/jev.ts";
+import { zonesForNames } from "../../../../packages/domain/src/story-zones.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
 import type { Config } from "../config.ts";
+import { enabledOptionalZones, modelSpec } from "../config.ts";
 import { createJevAdapter, type JevAdapter } from "../jev/adapter.ts";
 import { JevService } from "../jev/service.ts";
 import { presentChoicesTool } from "../jev/tools.ts";
-import { chatInstructions, jevInstructions } from "./chat-prompt.ts";
+import { resolveStoryConfig } from "../threads.ts";
 import { loadAssistantContext } from "./assistant-context.ts";
+import { chatInstructions, jevInstructions } from "./chat-prompt.ts";
 import { chatTools, lastUserText } from "./chat-tools.ts";
 import { mcpTools } from "./mcp-tools.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { forAgUi } from "./tool-kit.ts";
-
-import { zonesForNames } from "../../../../packages/domain/src/story-zones.ts";
-import { enabledOptionalZones, modelSpec } from "../config.ts";
-import { resolveStoryConfig } from "../threads.ts";
 
 export class ConversationAgent extends AbstractAgent {
   constructor(

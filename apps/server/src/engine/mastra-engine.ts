@@ -116,60 +116,68 @@ export function createMastraChatAgent(
   };
   toolContext = chatContext;
   // 剧本模式不挂工具：35.5KB 的 schema 对写正文是纯负担（见 options 注释）。
-  const tools = options.storyMode ? forMastra([]) : forMastra([
-    ...computerTools(ctx.service.computer, ctx.service.files, ctx.owner, `mastra:${requestKey}`, {
-      signal,
-    }),
-    ...chatTools(chatContext),
-    // 选项/对比卡工具：上游只挂在自带引擎上，这里补到 Mastra 路径，否则我们这台跑 mastra 时功能是死的。
-    // execute 里现取 latestUserText：spec 只在构造时吃一次 userMessage，而用户原话要到 stream() 才拿到。
-    ...(jev
-      ? ([
+  const tools = options.storyMode
+    ? forMastra([])
+    : forMastra([
+        ...computerTools(
+          ctx.service.computer,
+          ctx.service.files,
+          ctx.owner,
+          `mastra:${requestKey}`,
           {
-            name: "present_choices",
-            description: presentChoicesSpec(
-              jev,
-              ctx.owner,
-              jevThreadId,
-              requestKey,
-              signal,
-              activeJevMode,
-            ).description,
-            parameters: presentChoicesSpec(
-              jev,
-              ctx.owner,
-              jevThreadId,
-              requestKey,
-              signal,
-              activeJevMode,
-            ).parameters,
-            execute: (args: unknown) =>
-              presentChoicesSpec(
-                jev,
-                ctx.owner,
-                jevThreadId,
-                requestKey,
-                signal,
-                activeJevMode,
-                currentUserText,
-              ).execute(args as never),
-          } satisfies NeutralTool,
-        ] satisfies NeutralTool[])
-      : []),
-    // MCP 服务器上的工具（配置见 MCP_SERVERS；同步读缓存，连接由 startMcp 维护）
-    ...mcpTools(),
-    // App 状态工具：与自带引擎同名同义（自带引擎在 tanstackAgent 内部自动挂这两个）。
-    // 客户端按工具名把结果转成 STATE_SNAPSHOT / STATE_DELTA，所以工具在、名字对，状态功能即对等。
-    ...stateTools.map(
-      (tool) =>
-        ({
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.parameters,
-          execute: (args: unknown) => (tool.execute as (a: unknown) => Promise<unknown>)(args),
-        }) as NeutralTool,
-    ),
-  ]);
+            signal,
+          },
+        ),
+        ...chatTools(chatContext),
+        // 选项/对比卡工具：上游只挂在自带引擎上，这里补到 Mastra 路径，否则我们这台跑 mastra 时功能是死的。
+        // execute 里现取 latestUserText：spec 只在构造时吃一次 userMessage，而用户原话要到 stream() 才拿到。
+        ...(jev
+          ? ([
+              {
+                name: "present_choices",
+                description: presentChoicesSpec(
+                  jev,
+                  ctx.owner,
+                  jevThreadId,
+                  requestKey,
+                  signal,
+                  activeJevMode,
+                ).description,
+                parameters: presentChoicesSpec(
+                  jev,
+                  ctx.owner,
+                  jevThreadId,
+                  requestKey,
+                  signal,
+                  activeJevMode,
+                ).parameters,
+                execute: (args: unknown) =>
+                  presentChoicesSpec(
+                    jev,
+                    ctx.owner,
+                    jevThreadId,
+                    requestKey,
+                    signal,
+                    activeJevMode,
+                    currentUserText,
+                  ).execute(args as never),
+              } satisfies NeutralTool,
+            ] satisfies NeutralTool[])
+          : []),
+        // MCP 服务器上的工具（配置见 MCP_SERVERS；同步读缓存，连接由 startMcp 维护）
+        ...mcpTools(),
+        // App 状态工具：与自带引擎同名同义（自带引擎在 tanstackAgent 内部自动挂这两个）。
+        // 客户端按工具名把结果转成 STATE_SNAPSHOT / STATE_DELTA，所以工具在、名字对，状态功能即对等。
+        ...stateTools.map(
+          (tool) =>
+            ({
+              name: tool.name,
+              description: tool.description,
+              parameters: tool.parameters,
+              execute: (args: unknown) => (tool.execute as (a: unknown) => Promise<unknown>)(args),
+            }) as NeutralTool,
+        ),
+      ]);
   const agent = new Agent({
     id: "openmuse-mastra",
     name: "openmuse-mastra",
@@ -260,7 +268,8 @@ export function createMastraChatAgent(
                 if (e.toolCallId) callingNames.set(e.toolCallId, e.toolCallName ?? "tool");
               } else if (event.type === EventType.TOOL_CALL_RESULT) {
                 const e = event as { toolCallId?: string; content?: unknown };
-                const text = typeof e.content === "string" ? e.content : JSON.stringify(e.content ?? "");
+                const text =
+                  typeof e.content === "string" ? e.content : JSON.stringify(e.content ?? "");
                 if (text && text.length > 40)
                   gathered.push({ name: callingNames.get(e.toolCallId ?? "") ?? "tool", text });
               }
@@ -293,13 +302,10 @@ export function createMastraChatAgent(
           });
           return () => sub.unsubscribe();
         });
-      return reportStepLimit(
-        attempt(1),
-        chatMaxSteps,
-        async ({ steps }: { steps: number }) => {
-          // 走到步数上限还没收尾 = 这不是「几句能答完」的事。转成后台任务，
-          // 由 worker 继续做（它能跑很久、能在 App 关掉后继续）。
-          const ask = lastUserText((input as { messages?: unknown[] }).messages ?? []) ?? "";
+      return reportStepLimit(attempt(1), chatMaxSteps, async ({ steps }: { steps: number }) => {
+        // 走到步数上限还没收尾 = 这不是「几句能答完」的事。转成后台任务，
+        // 由 worker 继续做（它能跑很久、能在 App 关掉后继续）。
+        const ask = lastUserText((input as { messages?: unknown[] }).messages ?? []) ?? "";
         // 只带最近几条、每条截断，总量压在 4K 字符内（任务 prompt 上限 12K）
         let notes = "";
         for (const item of gathered.slice(-6)) {
@@ -307,24 +313,25 @@ export function createMastraChatAgent(
           if (notes.length + piece.length > 4000) break;
           notes += piece;
         }
-          try {
-            const task = await ctx.service.createTask(
-              ctx.owner,
-              {
-                kind: "agent",
-                prompt:
-            `${ask}\n\n（这一轮已经在聊天里试了 ${steps} 步还没做完，接下来把它做完。）` +
-            (notes ? `\n\n以下是那几步里已经拿到的资料，可直接使用，不要重复查：\n${notes}` : ""),
-                threadId: (input as { threadId?: string }).threadId,
-              },
-              key("chat-escalate", { steps }),
-            );
-            return `这活儿要多步，我转到后台继续了（任务 ${String(task.id).slice(0, 8)}）。关掉 App 也会跑完，进展在 Activity 里。`;
-          } catch {
-            return "这活儿要多步，这一轮放不下。说「继续」我就接着做。";
-          }
-        },
-      ).pipe(mergeMap((events) => events));
+        try {
+          const task = await ctx.service.createTask(
+            ctx.owner,
+            {
+              kind: "agent",
+              prompt:
+                `${ask}\n\n（这一轮已经在聊天里试了 ${steps} 步还没做完，接下来把它做完。）` +
+                (notes
+                  ? `\n\n以下是那几步里已经拿到的资料，可直接使用，不要重复查：\n${notes}`
+                  : ""),
+              threadId: (input as { threadId?: string }).threadId,
+            },
+            key("chat-escalate", { steps }),
+          );
+          return `这活儿要多步，我转到后台继续了（任务 ${String(task.id).slice(0, 8)}）。关掉 App 也会跑完，进展在 Activity 里。`;
+        } catch {
+          return "这活儿要多步，这一轮放不下。说「继续」我就接着做。";
+        }
+      }).pipe(mergeMap((events) => events));
     }) as typeof target.run;
 
     // 克隆体也要带上同样的包装（否则下个请求退回裸桥）

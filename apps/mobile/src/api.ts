@@ -1,10 +1,6 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
-import {
-  type ApprovalScope,
-  approveIdempotencyKey,
-  denyIdempotencyKey,
-} from "./approvals";
+import { type ApprovalScope, approveIdempotencyKey, denyIdempotencyKey } from "./approvals";
 
 /** Build-time default. Override with EXPO_PUBLIC_API_URL when building the APK. */
 export const BUILD_API_URL = (
@@ -71,7 +67,10 @@ export function humanizeNetworkError(error: unknown): string {
   if (isNetworkError(error)) return networkErrorText(apiUrl());
   // 服务端给了业务码：429 按"等多久"说人话，别让用户每秒撞一次墙
   const detail = error && typeof error === "object" ? (error as Record<string, unknown>) : {};
-  if (detail.code === "QUOTA_EXHAUSTED" || /登录尝试过于频繁/.test(error instanceof Error ? error.message : "")) {
+  if (
+    detail.code === "QUOTA_EXHAUSTED" ||
+    /登录尝试过于频繁/.test(error instanceof Error ? error.message : "")
+  ) {
     const seconds = typeof detail.retryAfter === "number" ? detail.retryAfter : 60;
     return `请求太频繁了，请 ${seconds} 秒后再试（别连点，越点等越久）。`;
   }

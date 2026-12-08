@@ -172,15 +172,12 @@ export async function resumeTurn(
       init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
     ) => fetch(url, init));
   try {
-    const response = await post(
-      `${selfBaseUrl(deps.config)}/api/copilotkit/agent/default/run`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body,
-        signal: AbortSignal.timeout(RESUME_TIMEOUT_MS),
-      },
-    );
+    const response = await post(`${selfBaseUrl(deps.config)}/api/copilotkit/agent/default/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body,
+      signal: AbortSignal.timeout(RESUME_TIMEOUT_MS),
+    });
     if (response.status === 401) cachedSelfToken = null; // 令牌过期，下一轮重取
     if (!response.ok) return false;
     // 200 就代表这一轮被受理了；把 SSE 读干净（后台那一支本来就会自己落库）
@@ -259,9 +256,7 @@ export async function scanUnfinishedTurns(
       const ok = await resumeTurn(deps, owner, threadId, messages);
       if (ok) {
         result.resumed.push({ owner, threadId, attempt });
-        deps.log?.(
-          `[resume] 服务端续跑第 ${attempt} 次 thread=${threadId}（${decision.reason}）`,
-        );
+        deps.log?.(`[resume] 服务端续跑第 ${attempt} 次 thread=${threadId}（${decision.reason}）`);
       } else {
         result.skipped.push({ threadId, reason: "续跑请求未能受理" });
       }

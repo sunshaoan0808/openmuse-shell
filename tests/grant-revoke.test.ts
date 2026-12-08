@@ -12,13 +12,13 @@ import { after, afterEach, before, test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore, type Store } from "../apps/server/src/db.ts";
-import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   attachApprovalStore,
   getApprovalService,
   setApprovalRuntime,
 } from "../apps/server/src/engine/approval-store.ts";
 import { APPROVAL_TTL_MS, type GrantRecord } from "../apps/server/src/engine/approvals.ts";
+import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 
 const T0 = Date.parse("2026-03-01T08:00:00.000Z");
 const INSTANCE = "p2b-rest-instance";
@@ -112,7 +112,10 @@ test("§2.4 GET /api/grants：只列本 owner 的授权，且带 target / scope 
   const response = await app.request("/api/grants", { headers: authed() });
   assert.equal(response.status, 200);
   const body = (await response.json()) as { grants: GrantRecord[] };
-  assert.ok(body.grants.some((row) => row.id === grant.id), "本人的授权应当在列表里");
+  assert.ok(
+    body.grants.some((row) => row.id === grant.id),
+    "本人的授权应当在列表里",
+  );
   assert.ok(
     body.grants.every((row) => row.owner === OWNER),
     "列表必须只含本人的授权（不许串号）",
@@ -124,8 +127,14 @@ test("§2.4 GET /api/grants：只列本 owner 的授权，且带 target / scope 
 });
 
 test("§2.4 GET /api/grants?owner=别人 → 403；写自己 → 200（同一套取数口径）", async () => {
-  assert.equal((await app.request("/api/grants?owner=p2b-other-owner", { headers: authed() })).status, 403);
-  assert.equal((await app.request(`/api/grants?owner=${OWNER}`, { headers: authed() })).status, 200);
+  assert.equal(
+    (await app.request("/api/grants?owner=p2b-other-owner", { headers: authed() })).status,
+    403,
+  );
+  assert.equal(
+    (await app.request(`/api/grants?owner=${OWNER}`, { headers: authed() })).status,
+    200,
+  );
 });
 
 test("§2.4 裸路径 /grants 与 /api/grants 行为一致", async () => {
@@ -169,7 +178,10 @@ test("§2.4 DELETE /api/grants/:id：撤销后这条授权**真的不再命中**
 test("§2.4 撤销是幂等的：删第二次仍 200，但 removed=false", async () => {
   clockNow = T0;
   const grant = await issueGrant(OWNER, "git_push", "once");
-  assert.deepEqual(await (await del(`/api/grants/${grant.id}`)).json(), { revoked: true, removed: true });
+  assert.deepEqual(await (await del(`/api/grants/${grant.id}`)).json(), {
+    revoked: true,
+    removed: true,
+  });
   const second = await del(`/api/grants/${grant.id}`);
   assert.equal(second.status, 200, "幂等：第二次也算成功（调用方只想知道它不再生效）");
   assert.deepEqual(await second.json(), { revoked: true, removed: false });

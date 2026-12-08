@@ -38,48 +38,46 @@ export function toolsOnDemand(options: {
   for (const item of [...core, ...rest]) index.set(item.name, item);
 
   const listTool = {
-      name: "list_tools",
-      action: "read_only",
-      description:
-        "列出这次任务还能用的其它工具（名称、说明、参数）。需要核心能力之外的动作（点页面、取验证码、存文档、git…）时先调它，拿到名字后再用 call_tool 执行。可选 query 过滤。",
-      parameters: z.object({ query: z.string().trim().max(100).optional() }),
-      execute: async ({ query }: { query?: string }) => {
-        const q = (query ?? "").trim().toLowerCase();
-        const matched = rest.filter(
-          (tool) =>
-            !q ||
-            tool.name.toLowerCase().includes(q) ||
-            tool.description.toLowerCase().includes(q),
-        );
-        return {
-          total: matched.length,
-          tools: matched.slice(0, 30).map((tool) => ({
-            name: tool.name,
-            description: tool.description.slice(0, 280),
-            parameters: describeParameters(tool.parameters),
-          })),
-        };
-      },
-    } as unknown as NeutralTool;
+    name: "list_tools",
+    action: "read_only",
+    description:
+      "列出这次任务还能用的其它工具（名称、说明、参数）。需要核心能力之外的动作（点页面、取验证码、存文档、git…）时先调它，拿到名字后再用 call_tool 执行。可选 query 过滤。",
+    parameters: z.object({ query: z.string().trim().max(100).optional() }),
+    execute: async ({ query }: { query?: string }) => {
+      const q = (query ?? "").trim().toLowerCase();
+      const matched = rest.filter(
+        (tool) =>
+          !q || tool.name.toLowerCase().includes(q) || tool.description.toLowerCase().includes(q),
+      );
+      return {
+        total: matched.length,
+        tools: matched.slice(0, 30).map((tool) => ({
+          name: tool.name,
+          description: tool.description.slice(0, 280),
+          parameters: describeParameters(tool.parameters),
+        })),
+      };
+    },
+  } as unknown as NeutralTool;
 
   const callTool = {
     name: "call_tool",
-      action: "read_only",
-      description:
-        "执行 list_tools 里看到的工具。name 用工具原名，args 按它的参数说明填。审批与审计照常生效：需要授权的调用会按任务路径等待用户批准。",
-      parameters: z.object({
-        name: z.string().trim().min(1).max(80),
-        args: z.record(z.string(), z.unknown()).default({}),
-      }),
-      execute: async ({ name, args }: { name: string; args: Record<string, unknown> }) => {
-        if (name === "call_tool" || name === "list_tools")
-          return { error: "不要嵌套调用 list_tools / call_tool。" };
-        const target = index.get(name);
-        if (!target) return { error: `没有这个工具：${name}。先调 list_tools 看可用清单。` };
-        // 同一个咽喉：风险判定、审批、等待授权、审计都在里面。
-        return runToolCall(target, args, context);
-      },
-    } as unknown as NeutralTool;
+    action: "read_only",
+    description:
+      "执行 list_tools 里看到的工具。name 用工具原名，args 按它的参数说明填。审批与审计照常生效：需要授权的调用会按任务路径等待用户批准。",
+    parameters: z.object({
+      name: z.string().trim().min(1).max(80),
+      args: z.record(z.string(), z.unknown()).default({}),
+    }),
+    execute: async ({ name, args }: { name: string; args: Record<string, unknown> }) => {
+      if (name === "call_tool" || name === "list_tools")
+        return { error: "不要嵌套调用 list_tools / call_tool。" };
+      const target = index.get(name);
+      if (!target) return { error: `没有这个工具：${name}。先调 list_tools 看可用清单。` };
+      // 同一个咽喉：风险判定、审批、等待授权、审计都在里面。
+      return runToolCall(target, args, context);
+    },
+  } as unknown as NeutralTool;
 
   return [...core, listTool, callTool];
 }

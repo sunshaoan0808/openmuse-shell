@@ -21,22 +21,16 @@
 import { randomBytes } from "node:crypto";
 import { readToolDenyList } from "../config.ts";
 import {
-  clearTaint,
-  markTaint,
-  taintOf,
-  taintReason,
-  taintRequiresApproval,
-} from "./taint.ts";
-import {
   type ApprovalAction,
   type ApprovalBackend,
   type GrantRecord,
   normalizeTargets,
   pendingApprovalMessage,
   pendingReason,
-  riskForAction,
   type RiskLevel,
+  riskForAction,
 } from "./approvals.ts";
+import { clearTaint, markTaint, taintOf, taintReason, taintRequiresApproval } from "./taint.ts";
 
 /** 静态风险档位：`moderate` 放行但一定进审计；`sensitive` 需要审批（授权后可放行）。 */
 export type ToolRisk = RiskLevel;
@@ -288,7 +282,10 @@ export class ToolApprovalPendingError extends Error {
  * 拒绝名单：命中的工具**一律不发**，连执行都不执行。
  * 纯函数，便于单测直接钉。
  */
-export function decideDeny(name: string, denyList: readonly string[] = readToolDenyList()): string | null {
+export function decideDeny(
+  name: string,
+  denyList: readonly string[] = readToolDenyList(),
+): string | null {
   const needle = name.trim().toLowerCase();
   const hit = denyList.find((entry) => entry.trim().toLowerCase() === needle);
   return hit ? `工具「${name}」在拒绝名单里` : null;
@@ -363,9 +360,9 @@ export async function runToolCall(
   const started = Date.now();
   const line = (extra: string) =>
     audit(
-      `[audit] tool=${tool.name} owner=${ctx.owner ?? "-"} thread=${ctx.threadId ?? "-"} risk=${
-        declaredRisk(tool)
-      } ${extra} (${Date.now() - started}ms)`,
+      `[audit] tool=${tool.name} owner=${ctx.owner ?? "-"} thread=${ctx.threadId ?? "-"} risk=${declaredRisk(
+        tool,
+      )} ${extra} (${Date.now() - started}ms)`,
     );
   const where = (assessment: ToolAssessment) =>
     `target=${assessment.target ?? "-"} egress=${assessment.egress ?? "none"} egress_target=${
@@ -412,7 +409,11 @@ export async function runToolCall(
     line("outcome=denied");
     emit("blocked", "denied", { risk: declaredRisk(tool) }, { reason: denied, args });
     throw new Error(
-      blockedMessage(tool.name, denied, "改用一个在允许范围内的工具，或者把这件活交给用户自己决定。"),
+      blockedMessage(
+        tool.name,
+        denied,
+        "改用一个在允许范围内的工具，或者把这件活交给用户自己决定。",
+      ),
     );
   }
 
@@ -446,10 +447,15 @@ export async function runToolCall(
     } catch (error) {
       // 评估自己坏了 → fail closed，不赌
       line(`outcome=assess_failed error=${error instanceof Error ? error.message : String(error)}`);
-      emit("blocked", "assess_failed", { risk: declaredRisk(tool) }, {
-        reason: "对这次调用的评估失败了，宁可拦住也不放行",
-        args,
-      });
+      emit(
+        "blocked",
+        "assess_failed",
+        { risk: declaredRisk(tool) },
+        {
+          reason: "对这次调用的评估失败了，宁可拦住也不放行",
+          args,
+        },
+      );
       throw new Error(
         blockedMessage(
           tool.name,
@@ -521,7 +527,7 @@ export async function runToolCall(
               pendingApprovalMessage(tool.name, reason),
             );
           line(`outcome=granted_after_wait approval=${approval.id}`);
-      grantedAfterWait = true;
+          grantedAfterWait = true;
         } else {
           throw new ToolApprovalPendingError(
             tool.name,
@@ -535,15 +541,15 @@ export async function runToolCall(
     // grantedAfterWait 必须短路：等授权成功后要继续执行，否则会掉进这里 ——
     // 实测审计里同一毫秒同时出现 granted_after_wait 和 refused 两条。
     if (!grantedAfterWait) {
-    line(`outcome=refused ${where(assessment)} summary=${assessment.summary ?? "-"}`);
-    emit("blocked", "refused", assessment, { reason: blockedReason(assessment), args });
-    throw new Error(
-      blockedMessage(
-        tool.name,
-        blockedReason(assessment),
-        "不要换个说法再发同一个调用；请把这个动作留给用户自己确认。",
-      ),
-    );
+      line(`outcome=refused ${where(assessment)} summary=${assessment.summary ?? "-"}`);
+      emit("blocked", "refused", assessment, { reason: blockedReason(assessment), args });
+      throw new Error(
+        blockedMessage(
+          tool.name,
+          blockedReason(assessment),
+          "不要换个说法再发同一个调用；请把这个动作留给用户自己确认。",
+        ),
+      );
     } else line(`outcome=granted_late tool=${tool.name} ${where(assessment)}`);
   }
 

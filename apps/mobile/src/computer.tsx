@@ -153,11 +153,7 @@ export function ComputerSheet() {
     }
   }
   return (
-    <Sheet
-      title="智能体电脑"
-      subtitle="你的智能体在这里干活，随时可以插手。"
-      onClose={close}
-    >
+    <Sheet title="智能体电脑" subtitle="你的智能体在这里干活，随时可以插手。" onClose={close}>
       <View style={{ gap: 20 }}>
         {tab === "浏览器" && (
           <View
@@ -208,7 +204,9 @@ export function ComputerSheet() {
                 busy={busy}
                 disabled={!available || !url.trim()}
                 onPress={() => void create()}
-              >打开一个浏览会话</Button>
+              >
+                打开一个浏览会话
+              </Button>
             </View>
             {[...workspace.browsers]
               .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -216,9 +214,13 @@ export function ComputerSheet() {
                 <BrowserThreadCard key={browser.id} browser={browser} />
               ))}
             {!workspace.browsers.length && (
-              <Text style={s.muted}>在这里打开一个页面，或让智能体去查点东西。它的浏览会话会出现在这里。</Text>
+              <Text style={s.muted}>
+                在这里打开一个页面，或让智能体去查点东西。它的浏览会话会出现在这里。
+              </Text>
             )}
-            <Text style={s.small}>浏览会话各自保存登录状态与下载内容。打开一个即可接管，随后回到你的对话。</Text>
+            <Text style={s.small}>
+              浏览会话各自保存登录状态与下载内容。打开一个即可接管，随后回到你的对话。
+            </Text>
           </>
         ) : tab === "文件" ? (
           <>
@@ -239,7 +241,9 @@ export function ComputerSheet() {
                 close();
                 navigate("files");
               }}
-            >导入文档</Button>
+            >
+              导入文档
+            </Button>
           </>
         ) : null}
         <Button
@@ -250,7 +254,9 @@ export function ComputerSheet() {
               .then(() => setError(""))
               .catch((e) => setError(String(e)))
           }
-        >刷新电脑</Button>
+        >
+          刷新电脑
+        </Button>
       </View>
     </Sheet>
   );

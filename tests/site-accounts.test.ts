@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatTools, type ChatToolContext } from "../apps/server/src/engine/chat-tools.ts";
+import type { Store } from "../apps/server/src/db.ts";
+import { type ChatToolContext, chatTools } from "../apps/server/src/engine/chat-tools.ts";
 import {
   createSiteAccount,
   findSiteAccount,
@@ -9,7 +10,6 @@ import {
   listSiteAccounts,
   passwordTail,
 } from "../apps/server/src/site-accounts.ts";
-import type { Store } from "../apps/server/src/db.ts";
 
 /** 最小内存 store：site-accounts 只用到 put/list/get/remove 这四个 */
 function memoryStore(): Store {
@@ -17,7 +17,10 @@ function memoryStore(): Store {
   const table = (owner: string, kind: string) => {
     const key = `${owner}/${kind}`;
     let t = tables.get(key);
-    if (!t) tables.set(key, (t = new Map()));
+    if (!t) {
+      t = new Map();
+      tables.set(key, t);
+    }
     return t;
   };
   return {
@@ -77,10 +80,7 @@ test("create 落库后能用站点名/登录名/id 找回，且 list 只给脱�
   // 三种 key 都要能命中
   assert.equal((await findSiteAccount(db, "local-user", account.id))?.site, "GitHub");
   assert.equal((await findSiteAccount(db, "local-user", "github"))?.id, account.id);
-  assert.equal(
-    (await findSiteAccount(db, "local-user", "ZHAOZILONG@EXAMPLE.COM"))?.id,
-    account.id,
-  );
+  assert.equal((await findSiteAccount(db, "local-user", "ZHAOZILONG@EXAMPLE.COM"))?.id, account.id);
 
   // list 绝不能带明文
   const [listed] = await listSiteAccounts(db, "local-user");
@@ -115,14 +115,14 @@ test("site_account 工具已挂上，且 create 缺 site/username 会明确报�
   } as unknown as ChatToolContext;
 
   const tools = chatTools(ctx);
-  assert.ok(
-    tools.map((entry) => entry.name).includes("site_account"),
-    "工具没注册进 chatTools",
-  );
+  assert.ok(tools.map((entry) => entry.name).includes("site_account"), "工具没注册进 chatTools");
 
   const tool = tools.find((entry) => entry.name === "site_account")!;
   // create 缺必填项 → 抛错而不是默默建个残缺账户
-  await assert.rejects(() => tool.execute({ action: "create", username: "me@example.com" }), /site/);
+  await assert.rejects(
+    () => tool.execute({ action: "create", username: "me@example.com" }),
+    /site/,
+  );
 
   const created = (await tool.execute({
     action: "create",

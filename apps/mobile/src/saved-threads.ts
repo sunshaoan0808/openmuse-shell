@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  OPTIONAL_STORY_ZONE_NAMES,
+  STORY_ZONE_NAMES,
+} from "../../../packages/domain/src/story-zones";
 import { useWorkspace } from "./workspace";
-import { OPTIONAL_STORY_ZONE_NAMES, STORY_ZONE_NAMES } from "../../../packages/domain/src/story-zones";
 
 /**
  * 已保存会话（我们自己的实现）。

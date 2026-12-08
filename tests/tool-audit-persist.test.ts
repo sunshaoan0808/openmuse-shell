@@ -136,9 +136,7 @@ test("每次工具调用落一条审计：放行 / 拒批 / 抛错三条路都�
       throw boom;
     },
   };
-  await assert.rejects(() =>
-    runToolCall(failing, {}, { owner: "amy", threadId: "t-1" }, quiet),
-  );
+  await assert.rejects(() => runToolCall(failing, {}, { owner: "amy", threadId: "t-1" }, quiet));
   await settled();
 
   const rows = await db.listAudit("amy", { threadId: "t-1" });
@@ -196,10 +194,15 @@ test("被拦时 outcome=blocked 且 reason 非空（三种拦法都有）", asyn
 
   // a) 静态 sensitive，无审批入口
   await assert.rejects(() =>
-    runToolCall({ name: "wipe_disk", risk: "sensitive", execute: async () => "x" }, {}, {
-      owner: "bob",
-      threadId: "t-2",
-    }, quiet),
+    runToolCall(
+      { name: "wipe_disk", risk: "sensitive", execute: async () => "x" },
+      {},
+      {
+        owner: "bob",
+        threadId: "t-2",
+      },
+      quiet,
+    ),
   );
   // b) 结果要外流
   await assert.rejects(() =>
@@ -216,10 +219,15 @@ test("被拦时 outcome=blocked 且 reason 非空（三种拦法都有）", asyn
   );
   // c) 拒绝名单命中（连评估都不该有）
   await assert.rejects(() =>
-    runToolCall({ name: "run_shell", execute: async () => "x" }, {}, { owner: "bob", threadId: "t-2" }, {
-      denyList: ["run_shell"],
-      audit: () => {},
-    }),
+    runToolCall(
+      { name: "run_shell", execute: async () => "x" },
+      {},
+      { owner: "bob", threadId: "t-2" },
+      {
+        denyList: ["run_shell"],
+        audit: () => {},
+      },
+    ),
   );
   // d) 评估自己坏了 → fail closed
   await assert.rejects(() =>
@@ -251,10 +259,12 @@ test("被拦时 outcome=blocked 且 reason 非空（三种拦法都有）", asyn
   assert.match(byTool.get("run_shell")?.reason ?? "", /拒绝名单/);
   assert.match(byTool.get("read_private")?.reason ?? "", /评估失败/);
   // 细粒度判定也留着，排障时能区分「为什么没发」
-  assert.deepEqual(
-    rows.map((row) => row.decision).sort(),
-    ["assess_failed", "denied", "refused", "refused"],
-  );
+  assert.deepEqual(rows.map((row) => row.decision).sort(), [
+    "assess_failed",
+    "denied",
+    "refused",
+    "refused",
+  ]);
 });
 
 // ---------------------------------------------------------------------------
@@ -371,8 +381,14 @@ test("查询：threadId 过滤与 limit 生效，不同 thread / 不同 owner �
 
   const a = await db.listAudit(owner, { threadId: "thread-A" });
   assert.equal(a.length, 5);
-  assert.ok(a.every((row) => row.threadId === "thread-A"), "thread-A 不许混进别的会话");
-  assert.ok(a.every((row) => row.owner === owner), "别家 owner 的行不许出现");
+  assert.ok(
+    a.every((row) => row.threadId === "thread-A"),
+    "thread-A 不许混进别的会话",
+  );
+  assert.ok(
+    a.every((row) => row.owner === owner),
+    "别家 owner 的行不许出现",
+  );
 
   const b = await db.listAudit(owner, { threadId: "thread-B" });
   assert.equal(b.length, 3);
@@ -427,7 +443,12 @@ test("脱敏：评估要求 redact 时，落库内容里凭据字段已被抹掉
       list: [secret],
     }),
   };
-  await runToolCall(tool, { site: "x", password: secret }, { owner: "amy", threadId: "t-3" }, quiet);
+  await runToolCall(
+    tool,
+    { site: "x", password: secret },
+    { owner: "amy", threadId: "t-3" },
+    quiet,
+  );
   await settled();
 
   const [row] = await db.listAudit("amy", { threadId: "t-3" });
@@ -451,10 +472,15 @@ test("脱敏：评估要求 redact 时，落库内容里凭据字段已被抹掉
 test("脱敏不强制：没要求 redact 时，落库内容与工具返回一致", async () => {
   attachAuditStore(db);
   const raw = { results: [{ title: "hi" }] };
-  const got = await runToolCall({ name: "search", execute: async () => raw }, { q: "x" }, {
-    owner: "amy",
-    threadId: "t-4",
-  }, quiet);
+  const got = await runToolCall(
+    { name: "search", execute: async () => raw },
+    { q: "x" },
+    {
+      owner: "amy",
+      threadId: "t-4",
+    },
+    quiet,
+  );
   await settled();
   assert.equal(got, raw, "没要求 redact 时返回同一个对象");
   const [row] = await db.listAudit("amy", { threadId: "t-4" });
@@ -464,7 +490,12 @@ test("脱敏不强制：没要求 redact 时，落库内容与工具返回一致
 test("落库内容有界：深层嵌套只留规模，不把整页正文抄进审计表", async () => {
   attachAuditStore(db);
   const deep = { a: { b: { c: { d: { e: "不该整段进库" } } } } };
-  await runToolCall({ name: "dig", execute: async () => deep }, {}, { owner: "amy", threadId: "t-7" }, quiet);
+  await runToolCall(
+    { name: "dig", execute: async () => deep },
+    {},
+    { owner: "amy", threadId: "t-7" },
+    quiet,
+  );
   await settled();
   const [row] = await db.listAudit("amy", { threadId: "t-7" });
   const dumped = JSON.stringify(row.result);
@@ -492,21 +523,22 @@ test("源码级：控制台 `[audit]` 那一行还在，且格式一字未改", 
   assert.match(source, /`\[audit\] tool=\$\{tool\.name\} owner=\$\{ctx\.owner \?\? "-"\}/);
   assert.match(source, /thread=\$\{ctx\.threadId \?\? "-"\} risk=\$\{/);
   // 行尾的 `... ${extra} (${Date.now() - started}ms)` 一字未改
-  assert.match(
-    source,
-    /\} \$\{extra\} \(\$\{Date\.now\(\) - started\}ms\)`/,
-    "行尾耗时格式没动",
-  );
+  assert.match(source, /\} \$\{extra\} \(\$\{Date\.now\(\) - started\}ms\)`/, "行尾耗时格式没动");
   assert.match(source, /const defaultAudit = \(line: string\) => console\.log\(line\);/);
 });
 
 test("控制台行照旧逐次输出，落库是**另一条**出口（互不替代）", async () => {
   const lines: string[] = [];
   attachAuditStore(db);
-  await runToolCall({ name: "search_web", execute: async () => ({ results: [] }) }, {}, {
-    owner: "amy",
-    threadId: "t-5",
-  }, { denyList: [], audit: (line) => lines.push(line) });
+  await runToolCall(
+    { name: "search_web", execute: async () => ({ results: [] }) },
+    {},
+    {
+      owner: "amy",
+      threadId: "t-5",
+    },
+    { denyList: [], audit: (line) => lines.push(line) },
+  );
   await settled();
   assert.equal(lines.length, 1);
   assert.match(lines[0], /\[audit\] tool=search_web owner=amy thread=t-5 risk=safe outcome=ok/);
@@ -522,7 +554,10 @@ test("auditEventId：时间戳前缀递增 = 时间有序，后缀随机短串",
   const late = auditEventId("2026-01-02T00:00:01.000Z");
   assert.ok(early < late, "同一格式下字典序必须等于时间序");
   assert.match(early, /^20260101000001000-[0-9a-f]{8}$/);
-  assert.notEqual(auditEventId("2026-01-01T00:00:01.000Z"), auditEventId("2026-01-01T00:00:01.000Z"));
+  assert.notEqual(
+    auditEventId("2026-01-01T00:00:01.000Z"),
+    auditEventId("2026-01-01T00:00:01.000Z"),
+  );
 });
 
 test("接线：Store 接上咽喉后，instrument() 包的工具调用也会落库", async () => {
@@ -573,7 +608,9 @@ test("GET /audit：按 threadId 过滤、按 limit 限量，带 reason（无则 
   assert.equal(body.audit.length, 3);
   assert.ok(body.audit.every((row: { threadId: string }) => row.threadId === "r-1"));
 
-  const limited = await (await app.request("/audit?threadId=r-1&limit=2", { headers: authed() })).json();
+  const limited = await (
+    await app.request("/audit?threadId=r-1&limit=2", { headers: authed() })
+  ).json();
   assert.equal(limited.audit.length, 2, "limit 生效");
 
   const blocked = await (await app.request("/audit?threadId=r-2", { headers: authed() })).json();

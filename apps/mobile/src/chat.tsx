@@ -44,8 +44,9 @@ import {
 } from "react-native";
 import { z } from "zod";
 import type { ActionProposal } from "../../../packages/domain/src";
-import { RunActivityCard, stepsOfCurrentRun } from "./activity-card";
+import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { orderByTurn } from "../../../packages/domain/src/turn-order";
+import { RunActivityCard, stepsOfCurrentRun } from "./activity-card";
 import { useAgentWorkspace } from "./agent-workspace";
 import { humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
@@ -54,7 +55,6 @@ import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { hasInAppCamera, InAppCamera } from "./camera-view";
 import { acknowledgedIds, mergeConversation } from "./conversation-merge";
 import { ConversationQueue, QueueBusyError, type QueuedMessage } from "./conversation-queue";
-import { RECLAIM_GRACE_MS, shouldReclaimRun } from "./run-watchdog";
 import { runConversationTurn } from "./conversation-run";
 import { loadCursor, outboxStorage, saveCursor } from "./conversation-store";
 import { guard } from "./crash-log";
@@ -92,12 +92,12 @@ import { MAX_ATTACHMENTS, MAX_MESSAGE_CHARS, messageCounterLabel, tooLargeMessag
 import { ComposerLinkPreview } from "./link-preview";
 import { MailToolCard } from "./mail-tool-card";
 import { type HeroRect, usePressScale, usePulse } from "./motion";
+import { RECLAIM_GRACE_MS, shouldReclaimRun } from "./run-watchdog";
 import { RunningTasks } from "./running-tasks";
 import { SearchToolCard } from "./search-tool-card";
 import { useSpeechInput } from "./speech";
 import { SavedDocumentCard, TaskThreadCard } from "./thread-artifacts";
 import { type Selection, useMuseThread } from "./threads";
-import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { ToolDetailRow } from "./tool-detail";
 import { CHAT_TOOL_RENDERERS, type ChatToolMeta } from "./tool-registry";
 import { Button, Card, CheckRow, colors, ErrorNotice, MeasureCard, RiseIn, Sheet, s } from "./ui";
@@ -513,7 +513,6 @@ function DictationWaveform({ levels }: { levels: readonly number[] }) {
  * 「点了发送却像没反应」就发生在这段：是排着、是在发、还是失败等重试，必须一眼看得出来。
  */
 
-
 /** 长按消息的操作菜单（复制 / 再次发送或分享为文本 / 回应 / 撤回）。 */
 function MessageActionsModal({
   target,
@@ -847,7 +846,11 @@ export function ChatScreen({
     // 续跑在服务端补出来的回答也算「这一轮好了」：把上一次的报错收掉。
     // 之前只在下次发送时才 setError("")，于是界面上会一直挂着「上一轮出错了」，
     // 而答案其实已经在上面的气泡里了（真机现场）。
-    if (incoming.some((m) => m.role === "assistant" && typeof m.content === "string" && m.content.trim()))
+    if (
+      incoming.some(
+        (m) => m.role === "assistant" && typeof m.content === "string" && m.content.trim(),
+      )
+    )
       setError("");
     return result;
   }, [agent, api, threadId, queue]);
@@ -1651,9 +1654,7 @@ export function ChatScreen({
         gap: 10,
       }}
     >
-      <Text
-        style={{ fontSize: 20, letterSpacing: -0.5, color: colors.text, textAlign: "center" }}
-      >
+      <Text style={{ fontSize: 20, letterSpacing: -0.5, color: colors.text, textAlign: "center" }}>
         有什么要我做的？
       </Text>
       <Text style={[s.muted, { maxWidth: 300, textAlign: "center", lineHeight: 21 }]}>

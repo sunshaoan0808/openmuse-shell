@@ -2,17 +2,17 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-import { AppError } from "./errors.ts";
 import {
-  type ApprovalRecord,
   APPROVAL_DEFAULT_LIMIT,
   APPROVAL_MAX_LIMIT,
   type ApprovalQuery,
+  type ApprovalRecord,
   type GrantRecord,
   normalizeApproval,
   normalizeGrant,
 } from "./engine/approvals.ts";
 import type { AuditEvent } from "./engine/tool-executor.ts";
+import { AppError } from "./errors.ts";
 import { backgroundFailure } from "./log.ts";
 
 type Row = { data: Record<string, unknown> };
@@ -183,10 +183,7 @@ export class Store {
           return (ids.rows as unknown as { ctid: string }[]).map((row) => String(row.ctid));
         },
         async (ctid) => {
-          const row = await this.db.query(
-            "SELECT data FROM records WHERE ctid=$1",
-            [ctid],
-          );
+          const row = await this.db.query("SELECT data FROM records WHERE ctid=$1", [ctid]);
           return normalizeAudit(row.rows[0]?.data as { id: string });
         },
       );

@@ -21,7 +21,6 @@ import { after, afterEach, before, test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore, type Store } from "../apps/server/src/db.ts";
-import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   attachApprovalStore,
   getApprovalService,
@@ -34,6 +33,7 @@ import {
   type GrantScope,
   isGrantScope,
 } from "../apps/server/src/engine/approvals.ts";
+import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   flushAuditSink,
   getApprovalBackend,
@@ -179,10 +179,15 @@ test("§4.1 没有 grant 时要审批的工具被拦下，并登记一条含工�
   const tool = sensitive("send_payment", async () => "paid");
   const { lines, audit } = collector();
 
-  const error = await blocked(tool, { amount: 10 }, { owner, threadId: "t-alice" }, {
-    denyList: [],
-    audit,
-  });
+  const error = await blocked(
+    tool,
+    { amount: 10 },
+    { owner, threadId: "t-alice" },
+    {
+      denyList: [],
+      audit,
+    },
+  );
 
   // 回灌给模型的文案：单子 §2.4 点名要写清的三件事，一件都不能少。
   assert.match(error.message, /Do not retry the same call/, "必须明确叫模型别重试同一个调用");
@@ -210,7 +215,10 @@ test("§4.1 没有 grant 时要审批的工具被拦下，并登记一条含工�
   // 被拦时不产生任何放行
   assert.deepEqual(await db.listGrants(owner, "send_payment"), [], "被拦不该凭空写出 grant");
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /\[audit\] tool=send_payment owner=p1b-alice thread=t-alice risk=sensitive/);
+  assert.match(
+    lines[0],
+    /\[audit\] tool=send_payment owner=p1b-alice thread=t-alice risk=sensitive/,
+  );
   assert.match(lines[0], /outcome=awaiting_approval/);
   assert.ok(lines[0].includes(`approval=${pending.id}`), "控制台那行要带上审批 id");
 });
@@ -395,7 +403,8 @@ test("§4.5 拒绝名单优先级高于 grant：批准过也照拦，且不吃�
   const { lines, audit } = collector();
   await assert.rejects(
     () => runToolCall(tool, {}, { owner, threadId }, { denyList: ["run_shell"], audit }),
-    (error: Error) => /拒绝名单/.test(error.message) && /Do not retry the same call/.test(error.message),
+    (error: Error) =>
+      /拒绝名单/.test(error.message) && /Do not retry the same call/.test(error.message),
     "拒绝名单命中时抛的是「永久否决」那一条，不是「等审批」",
   );
   assert.equal(ran, false, "被拒绝名单拦下的工具连执行都不该有");
@@ -424,10 +433,15 @@ test("§4.5 拒绝名单优先级高于 24h / session 授权（不止 once）", 
     await approve(await pendingFor(owner, tool, threadId), scope);
     await assert.rejects(
       () =>
-        runToolCall(tool, {}, { owner, threadId }, {
-          denyList: [`banned_${scope}`],
-          audit: () => {},
-        }),
+        runToolCall(
+          tool,
+          {},
+          { owner, threadId },
+          {
+            denyList: [`banned_${scope}`],
+            audit: () => {},
+          },
+        ),
       (error: Error) => /拒绝名单/.test(error.message),
       `${scope} 授权也不许盖过拒绝名单`,
     );
@@ -491,7 +505,11 @@ test("§4.6 有授权命中的普通工具：返回值仍是同一个对象、�
   };
   await db.putGrant(grant);
 
-  assert.equal(await runToolCall(plain, {}, { owner, threadId }, quiet), raw, "授权放行也不许换对象");
+  assert.equal(
+    await runToolCall(plain, {}, { owner, threadId }, quiet),
+    raw,
+    "授权放行也不许换对象",
+  );
 
   const boom = new Error("上游超时");
   await assert.rejects(
@@ -553,7 +571,12 @@ test("§4.7 审批落库失败不影响工具语义：仍是同一个对象 / �
     throw new Error("审计库连不上");
   });
   assert.equal(
-    await runToolCall({ name: "browse_web", execute: async () => raw }, {}, { owner, threadId }, quiet),
+    await runToolCall(
+      { name: "browse_web", execute: async () => raw },
+      {},
+      { owner, threadId },
+      quiet,
+    ),
     raw,
     "审计落库失败不许换掉返回对象",
   );
@@ -757,7 +780,10 @@ test("§4.8 REST：别人的审批 id 与不存在的 id 一律 404（不泄露�
   assert.equal((await post(`/approvals/${foreign.id}/deny`, {})).status, 404, "拒别人的审批 → 404");
 
   // 不存在的 id 同样是 404（两种情况**无法区分**，免得变成存在性探测）
-  assert.equal((await post("/approvals/20260301080000000-cafebabe/approve", { scope: "once" })).status, 404);
+  assert.equal(
+    (await post("/approvals/20260301080000000-cafebabe/approve", { scope: "once" })).status,
+    404,
+  );
   assert.equal((await post("/approvals/20260301080000000-cafebabe/deny", {})).status, 404);
 
   // 别人的那条还挂着 pending，没被顺手改掉
@@ -767,10 +793,19 @@ test("§4.8 REST：别人的审批 id 与不存在的 id 一律 404（不泄露�
 test("§4.8 REST：审批入口要鉴权，owner 只从会话取", async () => {
   assert.equal((await app.request("/approvals")).status, 401, "没令牌不许看审批");
   assert.equal((await app.request("/api/approvals")).status, 401);
-  assert.equal((await app.request("/approvals/x/approve", { method: "POST", body: "{}" })).status, 401);
+  assert.equal(
+    (await app.request("/approvals/x/approve", { method: "POST", body: "{}" })).status,
+    401,
+  );
   // URL/query 里带 owner 只做一致性校验：不一致 403
-  assert.equal((await app.request("/approvals?owner=someone-else", { headers: authed() })).status, 403);
-  assert.equal((await app.request("/approvals?owner=local-user", { headers: authed() })).status, 200);
+  assert.equal(
+    (await app.request("/approvals?owner=someone-else", { headers: authed() })).status,
+    403,
+  );
+  assert.equal(
+    (await app.request("/approvals?owner=local-user", { headers: authed() })).status,
+    200,
+  );
   // limit 越界按 zod 的规矩回 422（与 /audit 同一套）
   assert.equal((await app.request("/approvals?limit=0", { headers: authed() })).status, 422);
 });

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseStoryReply } from "../../../packages/domain/src/story-zones.ts";
 import {
-  type StoryBlock,
   looksLikeZoneText,
   orderBlocks,
   parseActionItems,
   parseStatusRows,
+  type StoryBlock,
   storyRenderPlan,
   stripZoneTags,
   zoneIcon,
 } from "../src/story-render.ts";
-import { parseStoryReply } from "../../../packages/domain/src/story-zones.ts";
 
 const blk = (zone: string, content = "x"): StoryBlock => ({
   zone,

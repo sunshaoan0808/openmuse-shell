@@ -112,13 +112,13 @@ export interface GrantRecord {
   /** 只对**这一个工具**生效，不做前缀/通配匹配。 */
   tool: string;
   scope: GrantScope;
-   /**
+  /**
    * 授权绑定的**目标**（`web_fetch:example.com` 里的 `example.com`），`null` = 不限定目标。
    *
    * P2b §2.1：`null` 的授权**退化为按工具匹配** = 改造前的行为（逐字不变）；
    * 有值时**只覆盖同目标的调用**，也不覆盖任何"没有目标"的调用（那是另一种调用形状）。
    */
-   target: string | null;
+  target: string | null;
   /** `once` / `session` 绑定的那次会话；`24h` 恒为 null（owner 内任意线程放行）。 */
   threadId: string | null;
   createdAt: string;
@@ -366,9 +366,10 @@ export interface ApproveResult {
 /** REST 层用的完整服务：在咽喉那两个方法之外，再加查询与批准/拒绝。 */
 export interface ApprovalService extends ApprovalBackend {
   /** 列该 owner 的审批，`status` 缺省只看待决，最近的在前。 */
-  list(owner: string, options: { status?: "pending" | "all"; limit?: number }): Promise<
-    ApprovalRecord[]
-  >;
+  list(
+    owner: string,
+    options: { status?: "pending" | "all"; limit?: number },
+  ): Promise<ApprovalRecord[]>;
   /** 取一条审批（**别人的 / 不存在的都返回 null**，不泄露存在性）。 */
   get(owner: string, id: string): Promise<ApprovalRecord | null>;
   /** 批准：写 grant + 审批置 approved；审批不存在 / 不是待决 → 返回 null。 */

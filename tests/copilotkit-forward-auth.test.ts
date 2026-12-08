@@ -5,9 +5,7 @@ import { test } from "node:test";
 /** 断言前剥注释：上面的说明里就有 "authorization"/"forwardHeaders" 字样，不剥会误报 */
 const strip = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-const source = strip(
-  readFileSync(new URL("../apps/server/src/agent.ts", import.meta.url), "utf8"),
-);
+const source = strip(readFileSync(new URL("../apps/server/src/agent.ts", import.meta.url), "utf8"));
 
 /**
  * 守一条极难定位的回归：**入站 Authorization 被转发到模型调用**。

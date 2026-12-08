@@ -13,11 +13,7 @@
  */
 
 import { isUserAuthored, planRemoval, protectedIds } from "./memory-adjudicate.ts";
-import {
-  appendMemoryLog,
-  type MemoryLogWriter,
-  type MemorySnapshot,
-} from "./memory-log.ts";
+import { appendMemoryLog, type MemoryLogWriter, type MemorySnapshot } from "./memory-log.ts";
 
 /** 记忆的最小形状（与 `records` 表里 `kind='memories'` 的 data 对应）。 */
 export interface MemoryRecord {
@@ -114,7 +110,8 @@ export function mergeRecords<T extends MemoryRecord>(keeper: T, others: T[]): T 
       temp = typeof temp === "number" ? Math.max(temp, other.temp) : other.temp;
     }
     if (other.createdAt) {
-      if (!createdAt || Date.parse(other.createdAt) < Date.parse(createdAt)) createdAt = other.createdAt;
+      if (!createdAt || Date.parse(other.createdAt) < Date.parse(createdAt))
+        createdAt = other.createdAt;
     }
   }
 
@@ -178,7 +175,10 @@ export async function rememberMemory<T extends MemoryRecord>(
   const winner = pool.reduce((best, item) => preferable(best, item), pool[0]!);
 
   // 保留 winner 的 id（若 winner 是候选则沿用候选 id）；文本用 winner 的，温度/时间做归并。
-  const keeper = mergeRecords(winner, group.filter((item) => item !== winner));
+  const keeper = mergeRecords(
+    winner,
+    group.filter((item) => item !== winner),
+  );
   await store.put(owner, "memories", keeper);
 
   const absorbed: string[] = [];
@@ -194,7 +194,8 @@ export async function rememberMemory<T extends MemoryRecord>(
   }
 
   // keeper 是否为本轮新增（候选胜出且同 key 原本不存在）
-  const keeperIsNew = keeper.id === candidate.id && !sameKey.some((item) => item.id === candidate.id);
+  const keeperIsNew =
+    keeper.id === candidate.id && !sameKey.some((item) => item.id === candidate.id);
 
   return {
     memory: keeper,

@@ -36,14 +36,14 @@ export async function collectSalvageable(workspaceDir: string): Promise<Salvaged
   return out;
 }
 
-async function walk(
-  root: string,
-  dir: string,
-  depth: number,
-  out: SalvagedFile[],
-): Promise<void> {
+async function walk(root: string, dir: string, depth: number, out: SalvagedFile[]): Promise<void> {
   if (depth > MAX_DEPTH || out.length >= MAX_FILES) return;
-  let entries: { name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[];
+  let entries: {
+    name: string;
+    isDirectory(): boolean;
+    isFile(): boolean;
+    isSymbolicLink(): boolean;
+  }[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch {

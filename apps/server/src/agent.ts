@@ -7,16 +7,16 @@ import {
   CopilotRuntime,
   createCopilotHonoHandler,
 } from "@copilotkit/runtime/v2";
+import { zonesForNames } from "../../../packages/domain/src/story-zones.ts";
 import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
-import { ConversationAgent } from "./engine/conversation.ts";
-import { createMastraChatAgent } from "./engine/mastra-engine.ts";
-import { resolveStoryConfig, threadIdFromRequest } from "./threads.ts";
-import { zonesForNames } from "../../../packages/domain/src/story-zones.ts";
 import { enabledOptionalZones } from "./config.ts";
 import { loadAssistantContext } from "./engine/assistant-context.ts";
+import { ConversationAgent } from "./engine/conversation.ts";
+import { createMastraChatAgent } from "./engine/mastra-engine.ts";
 import type { AgentService } from "./engine/service.ts";
 import { createJevAdapter, type JevAdapter } from "./jev/adapter.ts";
+import { resolveStoryConfig, threadIdFromRequest } from "./threads.ts";
 
 export function agentConfigured(config: Config) {
   return (

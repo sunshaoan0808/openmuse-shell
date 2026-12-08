@@ -151,10 +151,7 @@ test("没有正文也没有工具调用的空消息不落库", () => {
 // 空回合曾经被判成 succeeded（网关过载/被掐断时收一个空流），于是续跑器永远不认领它，
 // 界面只显示一条空回复。这一组把「空 = 失败」钉死。
 test("空回合判定：只有开始/结束事件、没有正文与工具调用 ⇒ failed", () => {
-  const events: AgUiLikeEvent[] = [
-    { type: "RUN_STARTED" },
-    { type: "RUN_FINISHED" },
-  ];
+  const events: AgUiLikeEvent[] = [{ type: "RUN_STARTED" }, { type: "RUN_FINISHED" }];
   const outcome = turnOutcome(events);
   assert.equal(outcome.status, "failed");
   assert.match(String(outcome.error), /没有返回任何内容/);

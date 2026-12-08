@@ -1,5 +1,5 @@
-import { EventType } from "@ag-ui/core";
 import type { BaseEvent, Message } from "@ag-ui/core";
+import { EventType } from "@ag-ui/core";
 import {
   AgentRunner,
   type AgentRunnerConnectRequest,
@@ -14,7 +14,7 @@ import {
 import {
   catchError,
   defer,
-  EMPTY,
+  type EMPTY,
   finalize,
   from,
   mergeAll,
@@ -167,7 +167,10 @@ export class DurableAgentRunner extends AgentRunner implements LocalThreadEndpoi
       const previous = this.threads.get(threadId);
       // 重启后内存 runner 是空的，直接覆盖会把历史抹掉——按 runId/消息 id 合并。
       const stored = this.messages.get(threadId) ?? [];
-      const messages = this.tagFreshMessages(threadId, this.mergeMessages(stored, this.inner.getThreadMessages(threadId)));
+      const messages = this.tagFreshMessages(
+        threadId,
+        this.mergeMessages(stored, this.inner.getThreadMessages(threadId)),
+      );
       const events = this.mergeEvents(
         this.events.get(threadId) ?? [],
         this.inner.getThreadEvents(threadId),

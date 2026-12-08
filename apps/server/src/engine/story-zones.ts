@@ -8,9 +8,9 @@
 export {
   DEFAULT_STORY_ZONES,
   type ParsedStoryReply,
-  type ZoneBlock,
-  type ZoneSpec,
   parseStoryReply,
   shouldRenderZones,
+  type ZoneBlock,
+  type ZoneSpec,
   zoneInstructions,
 } from "../../../../packages/domain/src/story-zones.ts";

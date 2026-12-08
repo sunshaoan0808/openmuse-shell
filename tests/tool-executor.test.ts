@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import { readToolDenyList } from "../apps/server/src/config.ts";
-import { instrument } from "../apps/server/src/engine/tool-kit.ts";
 import {
   blockedMessage,
   blockedReason,
@@ -20,6 +19,7 @@ import {
   runToolCall,
   type ToolPolicy,
 } from "../apps/server/src/engine/tool-executor.ts";
+import { instrument } from "../apps/server/src/engine/tool-kit.ts";
 
 /** 收集审计行，别让它刷屏。 */
 function collector() {
@@ -62,7 +62,8 @@ test("拒绝名单命中：连执行都不执行，且明确要求模型不要�
     },
   };
   await assert.rejects(
-    () => runToolCall(tool, {}, { owner: "u1", threadId: "t1" }, { denyList: ["run_shell"], audit }),
+    () =>
+      runToolCall(tool, {}, { owner: "u1", threadId: "t1" }, { denyList: ["run_shell"], audit }),
     (error: Error) => /Do not retry the same call/.test(error.message),
   );
   assert.equal(ran, false, "被拦下的工具不该真的跑起来");
@@ -85,7 +86,8 @@ test("静态 sensitive：默认拒批（没有审批入口时宁可拦住）", a
   };
   await assert.rejects(
     () => runToolCall(tool, {}, {}, { denyList: [], audit }),
-    (error: Error) => /Do not retry the same call/.test(error.message) && /敏感能力/.test(error.message),
+    (error: Error) =>
+      /Do not retry the same call/.test(error.message) && /敏感能力/.test(error.message),
   );
   assert.equal(ran, false);
   assert.match(lines[0], /outcome=refused/);

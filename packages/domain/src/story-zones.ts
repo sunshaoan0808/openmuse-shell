@@ -38,7 +38,8 @@ export const DEFAULT_STORY_ZONES: ZoneSpec[] = [
     zone: "status",
     label: "状态",
     kind: "yaml",
-    instruction: "只写会随剧情变化的客观状态（地点、时间、持有物、关系数值）。没有变化就省略这一区。",
+    instruction:
+      "只写会随剧情变化的客观状态（地点、时间、持有物、关系数值）。没有变化就省略这一区。",
   },
   {
     zone: "thoughts",
@@ -46,7 +47,12 @@ export const DEFAULT_STORY_ZONES: ZoneSpec[] = [
     kind: "markdown",
     instruction: "角色此刻没说出口的想法，一到两句。玩家看得到字，但角色不会承认说过。",
   },
-  { zone: "actions", label: "可选行动", kind: "list", instruction: "3 到 4 条，每条一句话，是玩家可以接着做的事。" },
+  {
+    zone: "actions",
+    label: "可选行动",
+    kind: "list",
+    instruction: "3 到 4 条，每条一句话，是玩家可以接着做的事。",
+  },
 ];
 
 function usableZones(zones: ZoneSpec[]): ZoneSpec[] {
@@ -79,19 +85,19 @@ export function zoneInstructions(zones: ZoneSpec[] = DEFAULT_STORY_ZONES): strin
         : z.kind === "list"
           ? "（每行一条，行首不加符号）"
           : z.kind === "table"
-              ? "（每行一条「| 名称 | 数值 |」，最多三列，不要写表头分隔线）"
-              : "";
-    lines.push(`<${z.zone}>…${z.label}…</${z.zone}>${hint}${z.instruction ? ` ${z.instruction}` : ""}`);
+            ? "（每行一条「| 名称 | 数值 |」，最多三列，不要写表头分隔线）"
+            : "";
+    lines.push(
+      `<${z.zone}>…${z.label}…</${z.zone}>${hint}${z.instruction ? ` ${z.instruction}` : ""}`,
+    );
   }
   lines.push("");
   lines.push("正确示例（照这个形状写）：");
-  lines.push(
-    list
-      .map((z) => `<${z.zone}>\n（${z.label}内容写在这里）\n</${z.zone}>`)
-      .join("\n"),
-  );
+  lines.push(list.map((z) => `<${z.zone}>\n（${z.label}内容写在这里）\n</${z.zone}>`).join("\n"));
   lines.push("");
-  lines.push("正文写作要求：第二人称「你」视角；对话用「」包裹；短句、克制、贴合场景氛围；自然承接上文的动作与对白。");
+  lines.push(
+    "正文写作要求：第二人称「你」视角；对话用「」包裹；短句、克制、贴合场景氛围；自然承接上文的动作与对白。",
+  );
   return lines.join("\n");
 }
 

@@ -17,9 +17,9 @@ import type { Store } from "../db.ts";
 import {
   type ApprovalRecord,
   type ApprovalService,
+  type ApproveOutcome,
   approvalExpiresAt,
   approvalRecordId,
-  type ApproveOutcome,
   downgradeScope,
   type GrantQuery,
   type GrantRecord,

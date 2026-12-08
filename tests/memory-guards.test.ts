@@ -14,8 +14,11 @@ import {
   type MemoryRecord,
   rememberMemory,
 } from "../apps/server/src/engine/memory-dedupe.ts";
-import { rollbackMemoryLog, type MemoryLogEntry } from "../apps/server/src/engine/memory-log.ts";
-import { resetSedimentThrottle, sedimentTurnMemories } from "../apps/server/src/engine/memory-sediment.ts";
+import { type MemoryLogEntry, rollbackMemoryLog } from "../apps/server/src/engine/memory-log.ts";
+import {
+  resetSedimentThrottle,
+  sedimentTurnMemories,
+} from "../apps/server/src/engine/memory-sediment.ts";
 
 /** 区分 kind 的内存 store：`memories` 与 `memory-log` 各自一个桶。 */
 function memStore(seed: MemoryRecord[] = []) {
@@ -106,7 +109,9 @@ test("§2.2 机器条目之间照旧归并（不许因为守卫而停止清理�
 test("§2.2 删除上限：10 条同义机器记录最多删 20%（2 条），其余原样留下", async () => {
   const seed = [
     machine("k", "用户喜欢喝咖啡"),
-    ...Array.from({ length: 9 }, (_, i) => machine(`d${i}`, `用户喜欢喝「咖啡」。${".".repeat(i)}`)),
+    ...Array.from({ length: 9 }, (_, i) =>
+      machine(`d${i}`, `用户喜欢喝「咖啡」。${".".repeat(i)}`),
+    ),
   ];
   const { store, memories } = memStore(seed);
   const result = await dedupeOwnerMemories(store, "p2a-d");
@@ -179,9 +184,15 @@ test("§2.2 用本轮用户消息里的新词改写 → 通过（用户改主意
 test("§2.2 词表**不含助手回复**：模型复述自己说过的话也会被拒", async () => {
   const { store, memories } = memStore([machine("t3", "用户在西安")]);
   resetSedimentThrottle();
-  const outcome = await sedimentTurnMemories(store, "p2a-j", "我把房间收拾了一下", "你已经在成都生活了", {
-    complete: reviseWith("t3", "用户在成都"), // 「成都」只在助手回复里
-  });
+  const outcome = await sedimentTurnMemories(
+    store,
+    "p2a-j",
+    "我把房间收拾了一下",
+    "你已经在成都生活了",
+    {
+      complete: reviseWith("t3", "用户在成都"), // 「成都」只在助手回复里
+    },
+  );
   assert.equal(outcome.rejected.length, 1, "助手自己的话不能当证据（否则等于教模型自证）");
   assert.equal(memories()[0]?.text, "用户在西安");
 });
@@ -202,8 +213,14 @@ test("§2.3 归并落库时写一条 memory-log，字段完整（action/before/a
   assert.equal(entry.owner, "p2a-k");
   assert.ok(entry.at, "要有时间戳");
   assert.ok(entry.reason, "要有原因");
-  assert.ok(entry.before.some((snap) => snap.id === "m1"), "被删条目的完整快照要在 before 里");
-  assert.ok(entry.before.every((snap) => snap.data?.text), "快照必须带完整 data，否则没法还原");
+  assert.ok(
+    entry.before.some((snap) => snap.id === "m1"),
+    "被删条目的完整快照要在 before 里",
+  );
+  assert.ok(
+    entry.before.every((snap) => snap.data?.text),
+    "快照必须带完整 data，否则没法还原",
+  );
 });
 
 test("§2.3 rollbackMemoryLog 把被删条目原样复活；重复回滚幂等（0/0）", async () => {
@@ -228,7 +245,9 @@ test("§2.3 沉淀新增的那条能按日志回滚删掉（before 空、after �
   const { store, memories, logs } = memStore();
   resetSedimentThrottle();
   const outcome = await sedimentTurnMemories(store, "p2a-m", "我最喜欢的城市是西安", "记住了。", {
-    complete: async () => ({ text: JSON.stringify({ add: ["用户最喜欢的城市是西安"], revise: [] }) }),
+    complete: async () => ({
+      text: JSON.stringify({ add: ["用户最喜欢的城市是西安"], revise: [] }),
+    }),
     logSink: store,
   });
   assert.equal(outcome.added.length, 1);

@@ -9,15 +9,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { optionalZones } from "../apps/server/src/config.ts";
 import {
   DEFAULT_STORY_ZONES,
-  OPTIONAL_STORY_ZONES,
   OPTIONAL_STORY_ZONE_NAMES,
+  OPTIONAL_STORY_ZONES,
   parseTableRows,
   zoneInstructions,
   zonesForNames,
 } from "../packages/domain/src/story-zones.ts";
-import { optionalZones } from "../apps/server/src/config.ts";
 
 const stats = OPTIONAL_STORY_ZONES.find((z) => z.zone === "stats")!;
 
@@ -68,13 +68,7 @@ test("STORY_OPTIONAL_ZONES 的名单能被接口白名单读到", () => {
 });
 
 test("parseTableRows：容掉 Markdown 表头分隔线、首尾竖线、空行", () => {
-  const content = [
-    "| 项目 | 数值 |",
-    "|---|---|",
-    "",
-    "好感度 | 62",
-    "| 体力 | 80 |",
-  ].join("\n");
+  const content = ["| 项目 | 数值 |", "|---|---|", "", "好感度 | 62", "| 体力 | 80 |"].join("\n");
   assert.deepEqual(parseTableRows(content), [
     ["项目", "数值"],
     ["好感度", "62"],

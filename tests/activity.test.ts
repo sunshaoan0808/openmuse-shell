@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { test } from "node:test";
 import {
   activitySummaryLine,
   familyOf,
@@ -46,7 +46,10 @@ test("还在跑时只有最后一个任务未完成（状态只有两态，不�
     [true, false],
   );
   // 跑完了就全部收尾
-  const done = foldActivity({ steps: [{ name: "search_web" }, { name: "save_artifact" }], running: false });
+  const done = foldActivity({
+    steps: [{ name: "search_web" }, { name: "save_artifact" }],
+    running: false,
+  });
   assert.equal(done.status, "COMPLETED");
   assert.deepEqual(
     done.tasks.map((task) => task.isDone),
@@ -81,7 +84,10 @@ test("一次跑动 = 最后一条用户消息之后的所有步骤", () => {
 });
 
 test("用时只在给了起止时间时才算", () => {
-  assert.equal(foldActivity({ steps: [{ name: "search_web" }], running: true }).durationMs, undefined);
+  assert.equal(
+    foldActivity({ steps: [{ name: "search_web" }], running: true }).durationMs,
+    undefined,
+  );
   assert.equal(
     foldActivity({
       steps: [{ name: "search_web" }],
@@ -147,7 +153,12 @@ test("服务端每个真实工具名都要落到中文类目上（不许把英�
 
 test("每个任务要记住自己下面按顺序发生的步骤（点开任务才能看它做了什么）", () => {
   const activity = foldActivity({
-    steps: [{ name: "search_web" }, { name: "read_pages" }, { name: "read_pages" }, { name: "save_document" }],
+    steps: [
+      { name: "search_web" },
+      { name: "read_pages" },
+      { name: "read_pages" },
+      { name: "save_document" },
+    ],
     running: false,
   });
   assert.deepEqual(

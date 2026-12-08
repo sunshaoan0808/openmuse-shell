@@ -13,15 +13,12 @@ const ev = (taskId: string, date: string, tool: string, title = "正在搜索网
 });
 
 test("任务的运行事件折成任务流：连续的同类工具合成一个任务", () => {
-  const activity = activityForTask(
-    { id: "t1", status: "succeeded" },
-    [
-      ev("t1", "2026-10-02T01:00:00.000Z", "search_web"),
-      ev("t1", "2026-10-02T01:00:20.000Z", "read_pages"),
-      ev("t1", "2026-10-02T01:00:40.000Z", "read_pages"),
-      ev("t1", "2026-10-02T01:01:00.000Z", "git_commit"),
-    ],
-  );
+  const activity = activityForTask({ id: "t1", status: "succeeded" }, [
+    ev("t1", "2026-10-02T01:00:00.000Z", "search_web"),
+    ev("t1", "2026-10-02T01:00:20.000Z", "read_pages"),
+    ev("t1", "2026-10-02T01:00:40.000Z", "read_pages"),
+    ev("t1", "2026-10-02T01:01:00.000Z", "git_commit"),
+  ]);
   assert.equal(activity.status, "COMPLETED");
   assert.deepEqual(
     activity.tasks.map((task) => [task.title, task.count, task.isDone]),
@@ -34,24 +31,23 @@ test("任务的运行事件折成任务流：连续的同类工具合成一个�
 });
 
 test("还在跑的任务：最后一个任务未完成，且不给用时", () => {
-  const activity = activityForTask(
-    { id: "t2", status: "running" },
-    [ev("t2", "2026-10-02T02:00:00.000Z", "save_document")],
-  );
+  const activity = activityForTask({ id: "t2", status: "running" }, [
+    ev("t2", "2026-10-02T02:00:00.000Z", "save_document"),
+  ]);
   assert.equal(activity.status, "ACTIVE");
-  assert.deepEqual(activity.tasks.map((task) => task.isDone), [false]);
+  assert.deepEqual(
+    activity.tasks.map((task) => task.isDone),
+    [false],
+  );
   assert.equal(activity.durationMs, undefined);
 });
 
 test("只看自己任务的事件，且按时间排序（事件在库里未必有序）", () => {
-  const activity = activityForTask(
-    { id: "t3", status: "succeeded" },
-    [
-      ev("t3", "2026-10-02T03:00:30.000Z", "git_commit"),
-      ev("其他任务", "2026-10-02T03:00:10.000Z", "search_web"),
-      ev("t3", "2026-10-02T03:00:00.000Z", "search_web"),
-    ],
-  );
+  const activity = activityForTask({ id: "t3", status: "succeeded" }, [
+    ev("t3", "2026-10-02T03:00:30.000Z", "git_commit"),
+    ev("其他任务", "2026-10-02T03:00:10.000Z", "search_web"),
+    ev("t3", "2026-10-02T03:00:00.000Z", "search_web"),
+  ]);
   assert.deepEqual(
     activity.tasks.map((task) => task.title),
     ["查网页", "提交代码"],

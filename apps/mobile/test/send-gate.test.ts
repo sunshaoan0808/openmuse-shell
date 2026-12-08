@@ -39,7 +39,10 @@ test("发送路径不得再看 agent.isRunning 决定发不发", () => {
 
 test("run() 里「忙」要走让位重试（QueueBusyError），不能当失败", () => {
   const run = bodyOf("const run = useCallback(");
-  assert.ok(run.includes("new QueueBusyError()"), "忙/未就绪应抛 QueueBusyError（退避重试、不计失败）");
+  assert.ok(
+    run.includes("new QueueBusyError()"),
+    "忙/未就绪应抛 QueueBusyError（退避重试、不计失败）",
+  );
   assert.equal(
     run.includes("agent.isRunning ||"),
     false,
@@ -53,8 +56,5 @@ test("客户端说在跑时要问服务端，判据复用同一个纯函数", ()
     release.includes("shouldReclaimRun("),
     "必须用 run-watchdog 的纯函数判断，避免两处判据漂移",
   );
-  assert.ok(
-    release.includes("syncConversation("),
-    "判据要来自服务端的 turn 记录（它是权威）",
-  );
+  assert.ok(release.includes("syncConversation("), "判据要来自服务端的 turn 记录（它是权威）");
 });

@@ -32,8 +32,11 @@ function inline(source: string): string {
   out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   out = out.replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>");
+  // 占位符用 NUL 包住下标：写成动态正则，是因为 lint 会拒绝字面量里的控制字符，
+  // 而这里确实需要那个字符（用户文本里不会出现）。
+  const NUL = String.fromCharCode(0);
   out = out.replace(
-    /\u0000(\d+)\u0000/g,
+    new RegExp(`${NUL}(\\d+)${NUL}`, "g"),
     (_match, index: string) => `<code>${codes[Number(index)]}</code>`,
   );
   return out;

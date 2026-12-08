@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  isTerminalTurnStatus,
-  RECLAIM_GRACE_MS,
-  shouldReclaimRun,
-} from "../src/run-watchdog.ts";
+import { isTerminalTurnStatus, RECLAIM_GRACE_MS, shouldReclaimRun } from "../src/run-watchdog.ts";
 
 test("只有终态才算终态 —— running 不算", () => {
   assert.equal(isTerminalTurnStatus("succeeded"), true);

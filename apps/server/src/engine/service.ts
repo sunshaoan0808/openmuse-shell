@@ -41,13 +41,11 @@ import type { Files } from "../files.ts";
 import { revokeGitHandles } from "../git-proxy.ts";
 import { backgroundFailure } from "../log.ts";
 import { defaultSandboxRoot, destroySandbox } from "../sandbox.ts";
-import { collectSalvageable } from "./sandbox-salvage.ts";
 import { SearchService } from "../search.ts";
 import type { WorkspaceService } from "../workspace.ts";
+import { activityForTask } from "./activity-fold.ts";
 import { analyzeSpending } from "./finance.ts";
 import { executeModelTask } from "./model.ts";
-import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
-import { activityForTask } from "./activity-fold.ts";
 import {
   countPageDiff,
   describePageDiff,
@@ -55,6 +53,8 @@ import {
   pageLines,
   withoutRelativeTimes,
 } from "./page-diff.ts";
+import { collectSalvageable } from "./sandbox-salvage.ts";
+import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const date = () => new Date().toISOString();
@@ -1258,9 +1258,7 @@ export class AgentService {
         // 任务说「已写入」，用户在任何地方都找不到（2026-12-08 五种任务实测）。
         const salvaged = await this.salvageSandboxFiles(owner, saved, root, sandboxId);
         if (salvaged)
-          console.log(
-            `[sandbox] 任务 ${saved.id.slice(0, 8)} 结束，${salvaged} 个文件转成产物`,
-          );
+          console.log(`[sandbox] 任务 ${saved.id.slice(0, 8)} 结束，${salvaged} 个文件转成产物`);
         const removed = await destroySandbox(root, sandboxId);
         if (removed)
           console.log(`[sandbox] 任务 ${saved.id.slice(0, 8)} 结束，沙箱 ${sandboxId} 已重置`);

@@ -8,15 +8,15 @@ import {
   type ViewStyle,
 } from "react-native";
 import Markdown from "react-native-markdown-display";
+import { parseTableRows } from "../../../packages/domain/src/story-zones";
 import { assistantMarkdown, tidyAssistantText } from "./assistant-markdown";
 import {
-  type StoryReply,
   parseActionItems,
   parseStatusRows,
+  type StoryReply,
   storyRenderPlan,
   zoneIcon,
 } from "./story-render";
-import { parseTableRows } from "../../../packages/domain/src/story-zones";
 import { colors } from "./ui";
 
 /**
@@ -64,8 +64,8 @@ export function StoryReplyView({
           return (
             <View key={key} style={statusCard}>
               <Text style={zoneTitle}>{zoneIcon("status")} 状态</Text>
-              {rows.map((row, i) => (
-                <View key={`${row.key}-${i}`} style={statusRow}>
+              {rows.map((row) => (
+                <View key={`${row.key}:${row.value}`} style={statusRow}>
                   {row.key ? <Text style={statusKey}>{row.key}</Text> : null}
                   <Text style={statusValue}>{row.value}</Text>
                 </View>
@@ -89,9 +89,9 @@ export function StoryReplyView({
           return (
             <View key={key} style={{ marginTop: 12 }}>
               <Text style={zoneTitle}>{zoneIcon("actions")} 下一步</Text>
-              {items.map((item, i) => (
+              {items.map((item) => (
                 <Pressable
-                  key={`${item}-${i}`}
+                  key={item}
                   onPress={() => onAction?.(item)}
                   disabled={!onAction}
                   style={({ pressed }) => [

@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  blockedMessage,
-  decideDeny,
-  runToolCall,
-  setApprovalBackend,
-  type ToolPolicy,
-} from "../apps/server/src/engine/tool-executor.ts";
-import { type ApprovalBackend } from "../apps/server/src/engine/approvals.ts";
+import type { ApprovalBackend } from "../apps/server/src/engine/approvals.ts";
 import {
   clearTaint,
   markTaint,
@@ -16,6 +9,13 @@ import {
   taintReason,
   taintRequiresApproval,
 } from "../apps/server/src/engine/taint.ts";
+import {
+  blockedMessage,
+  decideDeny,
+  runToolCall,
+  setApprovalBackend,
+  type ToolPolicy,
+} from "../apps/server/src/engine/tool-executor.ts";
 
 /**
  * P1d 污点追踪：线程读过私有数据之后，外发动作一律走审批。
@@ -206,8 +206,5 @@ test("行为契约不变：没声明 readsPrivate/outward 的工具，返回值�
 
 test("拒绝名单仍然压过污点与授权（顺序不变）", () => {
   assert.equal(decideDeny("page_act", ["page_act"]), "工具「page_act」在拒绝名单里");
-  assert.match(
-    blockedMessage("page_act", "在拒绝名单里", "别重试"),
-    /别重试/,
-  );
+  assert.match(blockedMessage("page_act", "在拒绝名单里", "别重试"), /别重试/);
 });

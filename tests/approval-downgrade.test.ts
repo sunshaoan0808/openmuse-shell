@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { createStore, type Store } from "../apps/server/src/db.ts";
-import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   attachApprovalStore,
   getApprovalService,
@@ -18,6 +17,7 @@ import {
   downgradeScope,
   type GrantScope,
 } from "../apps/server/src/engine/approvals.ts";
+import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   getApprovalBackend,
   runToolCall,
@@ -133,12 +133,18 @@ test("§2.2 降档后的授权是消耗型：只放行一次，第二次仍被�
     execute: async () => "paid",
   };
   // 第一次：靠刚批下来的 once 放行
-  assert.equal(await runToolCall(tool, { amount: 10 }, { owner: "p2b-dg-c", threadId: "t-dg" }, quiet), "paid");
+  assert.equal(
+    await runToolCall(tool, { amount: 10 }, { owner: "p2b-dg-c", threadId: "t-dg" }, quiet),
+    "paid",
+  );
   // 第二次：once 已被消耗 → 重新登记一条新的 pending
   await assert.rejects(
     () => runToolCall(tool, { amount: 10 }, { owner: "p2b-dg-c", threadId: "t-dg" }, quiet),
     (error: unknown) => {
-      assert.ok(error instanceof ToolApprovalPendingError, `第二次应当重新等审批，实际：${String(error)}`);
+      assert.ok(
+        error instanceof ToolApprovalPendingError,
+        `第二次应当重新等审批，实际：${String(error)}`,
+      );
       return true;
     },
   );
@@ -175,7 +181,11 @@ test("§2.2 没有 warnings 的工具：登记时带的是空数组（不是 und
       return null;
     },
   });
-  const tool: ToolPolicy = { name: "plain_sensitive", risk: "sensitive", execute: async () => "done" };
+  const tool: ToolPolicy = {
+    name: "plain_sensitive",
+    risk: "sensitive",
+    execute: async () => "done",
+  };
   await assert.rejects(() => runToolCall(tool, {}, { owner: "p2b-dg-e" }, quiet));
   assert.deepEqual(captured[0]?.warnings, [], "没警告就是空数组，别让下游判空");
 });

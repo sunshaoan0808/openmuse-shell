@@ -10,10 +10,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   APPROVAL_ACTIONS,
+  type ApprovalAction,
   actionNeedsApproval,
   isApprovalAction,
   riskForAction,
-  type ApprovalAction,
 } from "../apps/server/src/engine/approvals.ts";
 import { chatTools } from "../apps/server/src/engine/chat-tools.ts";
 import { declaredRisk } from "../apps/server/src/engine/tool-executor.ts";
@@ -78,9 +78,7 @@ test("isApprovalAction 只认合法值", () => {
 test("每个工具都必须声明 action —— 不允许靠默认 safe 蒙混", () => {
   const tools = toolTable();
   assert.ok(tools.length >= 20, `工具表意外变小：${tools.length}`);
-  const missing = tools
-    .filter((t) => !(t as { action?: unknown }).action)
-    .map((t) => t.name);
+  const missing = tools.filter((t) => !(t as { action?: unknown }).action).map((t) => t.name);
   assert.deepEqual(missing, [], `这些工具缺 action：${missing.join(", ")}`);
   const invalid = tools
     .filter((t) => !isApprovalAction((t as { action?: unknown }).action))

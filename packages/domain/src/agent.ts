@@ -23,6 +23,7 @@ export interface TaskStep {
   status: "pending" | "running" | "succeeded" | "failed" | "waiting";
   detail?: string;
 }
+
 import type { RunActivity } from "./activity.ts";
 
 export interface AgentTask {

@@ -149,9 +149,13 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
         {snapshot?.enabled && (
           <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
             {running ? (
-              <Button icon={Power} busy={busy} onPress={() => void control("stop")}>停止电脑</Button>
+              <Button icon={Power} busy={busy} onPress={() => void control("stop")}>
+                停止电脑
+              </Button>
             ) : (
-              <Button primary icon={Play} busy={busy} onPress={() => void control("start")}>启动电脑</Button>
+              <Button primary icon={Play} busy={busy} onPress={() => void control("start")}>
+                启动电脑
+              </Button>
             )}
             <Button
               icon={RefreshCw}
@@ -161,7 +165,9 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
                   .then(() => setError(""))
                   .catch((e) => setError(message(e)))
               }
-            >刷新</Button>
+            >
+              刷新
+            </Button>
           </View>
         )}
       </Card>
@@ -173,7 +179,9 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
               .then(() => setError(""))
               .catch((e) => setError(message(e)))
           }
-        >重试连接</Button>
+        >
+          重试连接
+        </Button>
       )}
       {snapshot?.enabled && (
         <>
@@ -209,7 +217,9 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
                     onPress={() =>
                       setCommand((text) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"'))
                     }
-                  >请使用直引号</Button>
+                  >
+                    请使用直引号
+                  </Button>
                 )}
                 <Button
                   primary
@@ -217,8 +227,12 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
                   busy={!!commandRunning}
                   disabled={!running || !command.trim() || busy}
                   onPress={() => void run()}
-                >运行命令</Button>
-                <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>在你的电脑上运行，网络访问已关闭。上网请用「浏览器」。</Text>
+                >
+                  运行命令
+                </Button>
+                <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>
+                  在你的电脑上运行，网络访问已关闭。上网请用「浏览器」。
+                </Text>
               </View>
             ) : (
               <Button
@@ -226,7 +240,9 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "文件" }) {
                 icon={Terminal}
                 disabled={!running || busy || !!commandRunning}
                 onPress={() => setEditingCommand(true)}
-              >新命令</Button>
+              >
+                新命令
+              </Button>
             )}
             {!!commandRunning && (
               <Text style={s.muted}>运行中…结果会显示在这里。停止电脑可结束正在运行的命令。</Text>
@@ -307,9 +323,7 @@ function CommandReceipt({ run }: { run: ComputerCommand }) {
           {!run.stdout && !run.stderr && run.status !== "running" && (
             <Text style={s.small}>没有输出</Text>
           )}
-          {run.truncated && (
-            <Text style={s.small}>输出已达显示上限，大结果请写入文件。</Text>
-          )}
+          {run.truncated && <Text style={s.small}>输出已达显示上限，大结果请写入文件。</Text>}
         </>
       )}
       {!!(run.stdout || run.stderr) && (
@@ -467,9 +481,7 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
       </Text>
       <ErrorNotice error={error} />
       {!!notice && <Text style={[s.small, { color: "#248258" }]}>{notice}</Text>}
-      {!running && (
-        <Text style={s.muted}>启动电脑即可浏览或编辑它保存的文件。</Text>
-      )}
+      {!running && <Text style={s.muted}>启动电脑即可浏览或编辑它保存的文件。</Text>}
       {editor ? (
         <>
           <Field
@@ -499,7 +511,9 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
               busy={busy}
               disabled={!running || !editor.path.trim()}
               onPress={() => void save()}
-            >保存文件</Button>
+            >
+              保存文件
+            </Button>
             <Button
               disabled={busy}
               icon={ArrowLeft}
@@ -538,19 +552,25 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
                   savedPath: "",
                 });
               }}
-            >新建文件</Button>
+            >
+              新建文件
+            </Button>
             <Button
               small
               disabled={!running || busy}
               icon={FolderPlus}
               onPress={() => setFolder("")}
-            >新建文件夹</Button>
+            >
+              新建文件夹
+            </Button>
             <Button
               small
               disabled={!running || busy}
               icon={RefreshCw}
               onPress={() => setRetry(retry + 1)}
-            >刷新文件</Button>
+            >
+              刷新文件
+            </Button>
             <Button
               small
               disabled={!running || busy}
@@ -592,8 +612,12 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
                   disabled={!running || !folder.trim()}
                   busy={busy}
                   onPress={() => void mkdir()}
-                >新建文件夹</Button>
-                <Button disabled={busy} onPress={() => setFolder(undefined)}>取消</Button>
+                >
+                  新建文件夹
+                </Button>
+                <Button disabled={busy} onPress={() => setFolder(undefined)}>
+                  取消
+                </Button>
               </View>
             </Card>
           )}

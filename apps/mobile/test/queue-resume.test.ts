@@ -52,7 +52,10 @@ test("chat.tsx 的 send() 必须无条件 resume —— 不能被 busy/isRunning
 });
 
 test("泵收尾必须补探一次 —— 否则「resume 紧接 enqueue」会把消息搁浅", () => {
-  const src = readFileSync(new URL("../src/conversation-queue.ts", import.meta.url).pathname, "utf8");
+  const src = readFileSync(
+    new URL("../src/conversation-queue.ts", import.meta.url).pathname,
+    "utf8",
+  );
   const tail = src.slice(src.indexOf("this.cyclePromise = undefined;"));
   assert.match(
     tail,
@@ -68,5 +71,9 @@ test("泵收尾必须补探一次 —— 否则「resume 紧接 enqueue」会把
 
 test("不再弹「已发送」黑框 —— 消息出现在对话里就是回执", () => {
   const src = readFileSync(new URL("../src/chat.tsx", import.meta.url).pathname, "utf8");
-  assert.equal(/notify\(\s*["']已发送["']\s*\)/.test(src), false, "chat.tsx 不应再有「已发送」提示");
+  assert.equal(
+    /notify\(\s*["']已发送["']\s*\)/.test(src),
+    false,
+    "chat.tsx 不应再有「已发送」提示",
+  );
 });

@@ -149,7 +149,7 @@ export async function createBrowserManager(options: {
     const { page } = active(id);
     try {
       // 20s 实测不够：weather.cma.cn 冷启动一次 26s，任务里就变成「打不开」。
-        await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 35_000 });
+      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 35_000 });
       await settle(page);
       // Chromium can follow redirects outside Playwright's initial route hook.
       // The proxy blocks those sockets, but its 403 is still an HTTP response:
@@ -162,7 +162,9 @@ export async function createBrowserManager(options: {
       // A successful attachment intentionally aborts page navigation.
       if (!(error instanceof Error && /Download is starting/.test(error.message))) {
         // 把真实原因带出来：只回一句「打不开」时，任务里根本查不出是超时、DNS 还是被拦。
-        const reason = (error instanceof Error ? error.message.split("\n")[0] : String(error)).slice(0, 180);
+        const reason = (
+          error instanceof Error ? error.message.split("\n")[0] : String(error)
+        ).slice(0, 180);
         throw new WorkerError(
           "NAVIGATION_FAILED",
           `The page could not be loaded (${reason}). It may be unreachable or contain a blocked destination.`,

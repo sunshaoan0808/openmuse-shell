@@ -4,10 +4,10 @@ import {
   analyzeEmotion,
   applyEmotionUpdate,
   detectNegation,
+  type EmotionAnalysis,
   emotionPromptLine,
   emptyEmotionState,
   findPeakEmotion,
-  type EmotionAnalysis,
 } from "../apps/server/src/engine/emotion.ts";
 
 /** 柳如烟的真实光谱（templates/liuruyan/meta.json），用于验证"角色天赋影响情绪"。 */

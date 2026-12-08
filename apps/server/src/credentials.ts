@@ -159,8 +159,9 @@ export async function taskSecrets(
   owner: string,
   task: { state?: Record<string, unknown> },
 ): Promise<TaskSecrets> {
-  const ids = Array.isArray(task.state?.credentialIds)
-    ? (task.state?.credentialIds as unknown[]).filter((id): id is string => typeof id === "string")
+  const rawIds = task.state?.credentialIds;
+  const ids = Array.isArray(rawIds)
+    ? rawIds.filter((id): id is string => typeof id === "string")
     : [];
   // 把明文读进闭包，redact 才有东西可替换。
   // 注意：**已吊销但库里明文还在**的也要收进来（吊销是擦库里的明文，但内存里可能还留着，

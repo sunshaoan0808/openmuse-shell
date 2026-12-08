@@ -63,7 +63,12 @@ test("等待确认排在等待信息之前", () => {
 
 test("同优先级看当前会话，再看更新时间", () => {
   const tasks = [
-    task({ id: "other", status: "running", threadId: "t-other", updatedAt: "2026-12-07T15:59:30Z" }),
+    task({
+      id: "other",
+      status: "running",
+      threadId: "t-other",
+      updatedAt: "2026-12-07T15:59:30Z",
+    }),
     task({ id: "mine", status: "running", threadId: "t-mine", updatedAt: "2026-12-07T15:40:00Z" }),
   ];
   assert.equal(pickActiveTask(tasks, { threadId: "t-mine", now: NOW })?.id, "mine");

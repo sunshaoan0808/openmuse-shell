@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { rememberMemory } from "./memory-dedupe.ts";
-import { TEMP_WARM } from "./memory-temperature.ts";
 import {
   createTaskSchema,
   goalInputSchema,
@@ -10,16 +8,18 @@ import {
 import { type TaskSecrets, taskSecrets } from "../credentials.ts";
 import { createGitHandle } from "../git-proxy.ts";
 import { withActivity } from "../live-activity.ts";
+import { poolMailList, poolMailMessages } from "../pool-mail.ts";
 import { assertRelative, ensureTaskSandbox, type Sandbox } from "../sandbox.ts";
+import { hasCjk, mergeSearchResults } from "../search.ts";
 import {
   createSiteAccount,
   findSiteAccount,
   forgetSiteAccount,
   listSiteAccounts,
 } from "../site-accounts.ts";
-import { hasCjk, mergeSearchResults } from "../search.ts";
-import { poolMailList, poolMailMessages } from "../pool-mail.ts";
 import { lookAtImage } from "../vision.ts";
+import { rememberMemory } from "./memory-dedupe.ts";
+import { TEMP_WARM } from "./memory-temperature.ts";
 import type { AgentService } from "./service.ts";
 import type { NeutralTool } from "./tool-kit.ts";
 
@@ -364,10 +364,31 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
         action: z.enum(["create", "get", "list", "forget"]).describe("要做什么"),
         site: z.string().min(1).max(120).optional().describe("站点名，例如 GitHub（create 必填）"),
         url: z.url().max(4096).optional().describe("注册页或站点地址，建议填"),
-        username: z.string().min(1).max(200).optional().describe("登录名：邮箱或用户名（create 必填）"),
-        password: z.string().min(8).max(200).optional().describe("自定义密码；不填就自动生成一个强的"),
-        passwordLength: z.number().int().min(12).max(64).optional().describe("自动生成密码的长度，默认 20"),
-        key: z.string().min(1).max(200).optional().describe("get/forget 用：账户 id、站点名或登录名"),
+        username: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("登录名：邮箱或用户名（create 必填）"),
+        password: z
+          .string()
+          .min(8)
+          .max(200)
+          .optional()
+          .describe("自定义密码；不填就自动生成一个强的"),
+        passwordLength: z
+          .number()
+          .int()
+          .min(12)
+          .max(64)
+          .optional()
+          .describe("自动生成密码的长度，默认 20"),
+        key: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("get/forget 用：账户 id、站点名或登录名"),
         note: z.string().max(500).optional().describe("备注：是否已验证邮箱、是否开了两步验证等"),
       }),
       execute: async (args) => {
@@ -393,8 +414,7 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
               password, // 一次性：给浏览器工具填表用，不要写进日志或长期记忆
               passwordTail: account.passwordTail,
               note: account.note,
-              next:
-                "现在用 browse_web 打开注册页、page_act 填表；若需要邮箱验证码，用 search_mail/read_mail_thread 取码；注册成功后告诉用户账户已就绪。",
+              next: "现在用 browse_web 打开注册页、page_act 填表；若需要邮箱验证码，用 search_mail/read_mail_thread 取码；注册成功后告诉用户账户已就绪。",
             };
           }
           case "get": {

@@ -27,9 +27,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Section, Workspace } from "../../packages/domain/src";
-import { AgentActivityScreen, AppsScreen, GoalsScreen, IdeasScreen } from "./src/agent-ui";
 import { pickActiveTask } from "./src/active-task";
-import { browserSite } from "./src/browser-address";
+import { AgentActivityScreen, AppsScreen, GoalsScreen, IdeasScreen } from "./src/agent-ui";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import {
   apiUrl,
@@ -45,6 +44,7 @@ import {
   setUnauthorizedHandler,
 } from "./src/api";
 import { AvatarPanel } from "./src/avatar-panel";
+import { browserSite } from "./src/browser-address";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { ComputerDraftProvider } from "./src/computer-drafts";
 import { installCrashHandler } from "./src/crash-log";

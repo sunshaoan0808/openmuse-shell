@@ -21,9 +21,6 @@ import {
   Upload,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { ApprovalRow } from "./approval-card";
-import { type ApprovalScope, type PendingApproval, parseApprovals } from "./approvals";
-import { BUSY_POLL_MS } from "./poll-cadence";
 import {
   ActivityIndicator,
   Image,
@@ -42,8 +39,11 @@ import type {
   EmailDraft,
 } from "../../../packages/domain/src";
 import { apiUrl } from "./api";
+import { ApprovalRow } from "./approval-card";
+import { type ApprovalScope, type PendingApproval, parseApprovals } from "./approvals";
 import { localDateTime, zonedInstant } from "./date-time";
 import { actionKindLabel, proposalStatusLabel } from "./labels";
+import { BUSY_POLL_MS } from "./poll-cadence";
 import {
   Button,
   Card,

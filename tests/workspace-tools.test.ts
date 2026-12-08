@@ -43,7 +43,7 @@ function toolsForTask() {
 const call = async (name: string, input: Record<string, unknown>) => {
   const tool = toolsForTask().find((t) => t.name === name);
   assert.ok(tool, `应该有 ${name}`);
-  return (await (tool?.execute as (i: unknown) => Promise<Record<string, unknown>>)(input)) ?? {};
+  return (await (tool.execute as (i: unknown) => Promise<Record<string, unknown>>)(input)) ?? {};
 };
 
 before(async () => {
@@ -116,7 +116,8 @@ test("聊天里调用 → 拒绝（不建沙箱、不动文件）", async () => 
     signal: new AbortController().signal,
   } as never);
   const write = tools.find((t) => t.name === "workspace_write_file");
-  const result = (await (write?.execute as (i: unknown) => Promise<Record<string, unknown>>)({
+  assert.ok(write, "应该有 workspace_write_file");
+  const result = (await (write.execute as (i: unknown) => Promise<Record<string, unknown>>)({
     path: "x.txt",
     content: "不该发生",
   })) as { error?: string };

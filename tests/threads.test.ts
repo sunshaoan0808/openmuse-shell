@@ -7,7 +7,6 @@ import { after, before, test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore, type Store } from "../apps/server/src/db.ts";
-import { STORY_ZONE_NAMES, zoneInstructions, zonesForNames } from "../packages/domain/src/story-zones.ts";
 import {
   mainThreadId,
   mergeThread,
@@ -16,6 +15,11 @@ import {
   threadIdFromRequest,
   titleFromMessages,
 } from "../apps/server/src/threads.ts";
+import {
+  STORY_ZONE_NAMES,
+  zoneInstructions,
+  zonesForNames,
+} from "../packages/domain/src/story-zones.ts";
 
 let db: Store, app: Awaited<ReturnType<typeof createApp>>["app"], token: string, directory: string;
 const headers = () => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" });
@@ -294,7 +298,9 @@ test("提取 threadId 之后 body 仍可被运行时读取（必须是 clone，�
 test("会话没设过 storyMode 时跟随全局，设过就压过全局", async () => {
   const store = {
     async get<T>(_owner: string, _kind: string, id: string): Promise<T | null> {
-      return (id === "set-on" ? { storyMode: true } : id === "set-off" ? { storyMode: false } : null) as T | null;
+      return (
+        id === "set-on" ? { storyMode: true } : id === "set-off" ? { storyMode: false } : null
+      ) as T | null;
     },
   };
   assert.equal(await resolveStoryMode(store, "o", "set-on", false), true);
@@ -310,17 +316,10 @@ test("会话没设过 storyMode 时跟随全局，设过就压过全局", async 
 // tsc 也不会报 —— resolveStoryMode 只 import 不调用是合法的。
 // 所以这里直接读源码断言调用形状，属于「宁可丑也要拦住」的那类守卫。
 test("agent.ts 的剧本模式必须来自会话，而不是全局开关", () => {
-  const source = readFileSync(
-    new URL("../apps/server/src/agent.ts", import.meta.url),
-    "utf8",
-  );
+  const source = readFileSync(new URL("../apps/server/src/agent.ts", import.meta.url), "utf8");
   // 开关与「客户端能渲染哪些分区」必须来自同一条会话记录（resolveStoryConfig），
   // 或至少是按会话解析的 storyMode —— 两者都算合格，读全局一律不合格。
-  assert.match(
-    source,
-    /resolveStoryConfig\(|resolveStoryMode\(/,
-    "必须按会话解析剧本配置",
-  );
+  assert.match(source, /resolveStoryConfig\(|resolveStoryMode\(/, "必须按会话解析剧本配置");
   assert.match(
     source,
     /loadAssistantContext\([^)]*\{\s*storyMode[\s,}]/,

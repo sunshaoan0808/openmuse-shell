@@ -4,13 +4,13 @@ import {
   decideResume,
   MAX_RESUME_ATTEMPTS,
   MIN_RESUME_INTERVAL_MS,
+  type ResumeDeps,
   resetResumeState,
   resumeTurn,
   scanUnfinishedTurns,
   selfBaseUrl,
   toAgUiMessages,
   unansweredUserMessage,
-  type ResumeDeps,
 } from "../apps/server/src/engine/turn-resume.ts";
 
 // ---------------------------------------------------------------- 纯函数
@@ -19,10 +19,7 @@ test("unansweredUserMessage：最后一条用户消息之后有没有助手回�
   assert.equal(unansweredUserMessage([{ role: "user" }, { role: "assistant" }]), false);
   assert.equal(unansweredUserMessage([{ role: "assistant" }, { role: "user" }]), true);
   // 工具消息不算"回答"
-  assert.equal(
-    unansweredUserMessage([{ role: "user" }, { role: "tool" }, { role: "tool" }]),
-    true,
-  );
+  assert.equal(unansweredUserMessage([{ role: "user" }, { role: "tool" }, { role: "tool" }]), true);
   // 空会话：没有用户消息就谈不上"没被回答"
   assert.equal(unansweredUserMessage([]), false);
   assert.equal(unansweredUserMessage([{ role: "assistant" }]), false);
@@ -31,7 +28,11 @@ test("unansweredUserMessage：最后一条用户消息之后有没有助手回�
 test("decideResume：失败/中断且用户消息没被回答 → 该续", () => {
   const now = Date.now();
   for (const status of ["failed", "interrupted"]) {
-    const decision = decideResume({ turn: { id: "t", threadId: "x", status }, unanswered: true, now });
+    const decision = decideResume({
+      turn: { id: "t", threadId: "x", status },
+      unanswered: true,
+      now,
+    });
     assert.equal(decision.resume, true, `${status} 应当续跑`);
   }
 });
@@ -76,7 +77,12 @@ test("decideResume：正常结束、正在跑、有回复、超次数、太密�
   );
   assert.equal(
     decideResume({
-      turn: { ...base, status: "failed", resumeCount: 1, lastResumeAt: now - MIN_RESUME_INTERVAL_MS - 1 },
+      turn: {
+        ...base,
+        status: "failed",
+        resumeCount: 1,
+        lastResumeAt: now - MIN_RESUME_INTERVAL_MS - 1,
+      },
       unanswered: true,
       now,
     }).resume,
@@ -115,7 +121,15 @@ interface Harness {
   rows: Map<string, Record<string, unknown>>;
 }
 
-function harness(options: { status?: string; messages?: Record<string, unknown>[]; turn?: Record<string, unknown>; postStatus?: number; postThrows?: boolean } = {}): Harness {
+function harness(
+  options: {
+    status?: string;
+    messages?: Record<string, unknown>[];
+    turn?: Record<string, unknown>;
+    postStatus?: number;
+    postThrows?: boolean;
+  } = {},
+): Harness {
   const rows = new Map<string, Record<string, unknown>>();
   rows.set("turns/t1", {
     id: "t1",
@@ -127,9 +141,7 @@ function harness(options: { status?: string; messages?: Record<string, unknown>[
   rows.set("conversations/thread-1", {
     id: "thread-1",
     seq: 2,
-    messages: options.messages ?? [
-      { id: "u1", role: "user", content: "帮我查一下东京水族馆门票" },
-    ],
+    messages: options.messages ?? [{ id: "u1", role: "user", content: "帮我查一下东京水族馆门票" }],
   });
 
   const posts: { url: string; body: Record<string, unknown> }[] = [];
@@ -148,7 +160,11 @@ function harness(options: { status?: string; messages?: Record<string, unknown>[
         return value;
       },
     },
-    auth: { async session() { return { token: "self-token" }; } },
+    auth: {
+      async session() {
+        return { token: "self-token" };
+      },
+    },
     config: { mode: "live", accessKey: "x".repeat(32), host: "10.7.0.6", port: 8787 },
     async post(url: string, init: { body: string }) {
       posts.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
@@ -167,7 +183,10 @@ test("巡检：用户消息没被回答 + turn 失败 → 服务端自己补跑�
   assert.equal(result.resumed.length, 1);
   assert.equal(h.posts.length, 1, "应当向自己发一次 run");
   assert.match(h.posts[0]!.url, /\/api\/copilotkit\/agent\/default\/run$/);
-  const body = h.posts[0]!.body as { threadId: string; messages: { role: string; content: string }[] };
+  const body = h.posts[0]!.body as {
+    threadId: string;
+    messages: { role: string; content: string }[];
+  };
   assert.equal(body.threadId, "thread-1");
   assert.equal(body.messages.at(-1)?.content, "帮我查一下东京水族馆门票");
 
@@ -180,7 +199,10 @@ test("巡检：已经有回复 / 正常结束 / 到上限 —— 都不发请求
   resetResumeState();
   const answered = harness({
     status: "failed",
-    messages: [{ role: "user", content: "问" }, { role: "assistant", content: "答" }],
+    messages: [
+      { role: "user", content: "问" },
+      { role: "assistant", content: "答" },
+    ],
   });
   await scanUnfinishedTurns(answered.deps, Date.now());
   assert.equal(answered.posts.length, 0, "有回复就不该补");
@@ -209,7 +231,12 @@ test("resumeTurn：401 时清掉令牌缓存，下一轮重新取（令牌过期
   let calls = 0;
   const deps: ResumeDeps = {
     store: harness().deps.store,
-    auth: { async session() { calls += 1; return { token: `t${calls}` }; } },
+    auth: {
+      async session() {
+        calls += 1;
+        return { token: `t${calls}` };
+      },
+    },
     config: { mode: "live", accessKey: "x".repeat(32), host: "10.7.0.6", port: 8787 },
     async post() {
       return new Response("nope", { status: 401 });

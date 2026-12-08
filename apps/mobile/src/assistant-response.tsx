@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Markdown, { type RenderRules } from "react-native-markdown-display";
+import { parseStoryReply, shouldRenderZones } from "../../../packages/domain/src/story-zones";
 import {
   assistantImageSource,
   assistantMarkdown,
@@ -21,9 +22,8 @@ import {
 } from "./assistant-markdown";
 import { type CodeTokenKind, codeLanguageOf, highlightCode } from "./code-highlight";
 import { MessageLinkPreview } from "./link-preview";
-import { StoryReplyView } from "./story-reply-view";
 import { looksLikeZoneText, stripZoneTags } from "./story-render";
-import { parseStoryReply, shouldRenderZones } from "../../../packages/domain/src/story-zones";
+import { StoryReplyView } from "./story-reply-view";
 import { colors, ErrorNotice } from "./ui";
 import { useWorkspace } from "./workspace";
 

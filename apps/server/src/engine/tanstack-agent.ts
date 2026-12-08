@@ -116,7 +116,9 @@ export function tanstackAgent(options: {
    * 触到步数上限时补的那句话。传函数时可以在这时做副作用（例如把活儿转成后台任务），
    * 返回值作为补充说明。
    */
-  stepLimitNote?: string | ((info: { steps: number }) => Promise<string | undefined> | string | undefined);
+  stepLimitNote?:
+    | string
+    | ((info: { steps: number }) => Promise<string | undefined> | string | undefined);
 }) {
   // stateTools 来自 CopilotKit 的 `defineTool`（AGUISendStateSnapshot / AGUISendStateDelta）。
   // 它们同样是"模型能调用的工具"，所以必须与其余工具走**同一条收口路径**：先过 `forAgUi`
@@ -162,7 +164,9 @@ export function tanstackAgent(options: {
   agent.run = (input: RunAgentInput) => {
     const events = splitTextAtToolCalls(run(input));
     return options.stepLimitNote
-      ? reportStepLimit(events, options.maxSteps, options.stepLimitNote).pipe(mergeMap((batch) => batch))
+      ? reportStepLimit(events, options.maxSteps, options.stepLimitNote).pipe(
+          mergeMap((batch) => batch),
+        )
       : events;
   };
   return agent;
@@ -189,7 +193,12 @@ export function reportStepLimit(
       else if (event.type === EventType.TEXT_MESSAGE_CHUNK) phase = "text";
       else if (event.type === EventType.RUN_FINISHED && phase === "results" && steps >= maxSteps) {
         const say = (delta: string): BaseEvent =>
-          ({ type: EventType.TEXT_MESSAGE_CHUNK, messageId: randomUUID(), role: "assistant", delta }) as BaseEvent;
+          ({
+            type: EventType.TEXT_MESSAGE_CHUNK,
+            messageId: randomUUID(),
+            role: "assistant",
+            delta,
+          }) as BaseEvent;
         if (typeof note === "string") return of([say(note), event]);
         // 异步回调（转后台任务）：失败也要正常收尾，不能让异常吞掉 RUN_FINISHED
         return from(Promise.resolve(note({ steps })).catch(() => undefined)).pipe(

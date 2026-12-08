@@ -57,9 +57,7 @@ export function parseApprovals(payload: unknown): PendingApproval[] {
       requestedAt: text(r.requestedAt),
     });
   }
-  return out.sort((a, b) =>
-    String(b.requestedAt ?? "").localeCompare(String(a.requestedAt ?? "")),
-  );
+  return out.sort((a, b) => String(b.requestedAt ?? "").localeCompare(String(a.requestedAt ?? "")));
 }
 
 /** 一行可读摘要：服务端给了理由就用它，没有就退回「<工具> 需要你确认」。 */

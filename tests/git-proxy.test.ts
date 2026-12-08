@@ -236,15 +236,13 @@ test("工具层：git_push 自动改用代发句柄，沙箱命令行与回包�
   // 先在工作区里改个文件（走沙箱文件工具），否则 git 没什么可提交的
   const workspaceWrite = tools.find((entry) => entry.name === "workspace_write_file");
   assert.ok(workspaceWrite, "应该有 workspace_write_file");
-  await (workspaceWrite?.execute as (input: { path: string; content: string }) => Promise<unknown>)(
-    {
-      path: "work/NOTE.md",
-      content: "代发验证：这行由沙箱文件工具写入\n",
-    },
-  );
+  await (workspaceWrite.execute as (input: { path: string; content: string }) => Promise<unknown>)({
+    path: "work/NOTE.md",
+    content: "代发验证：这行由沙箱文件工具写入\n",
+  });
 
   const commitResult = (await (
-    gitCommit?.execute as (input: {
+    gitCommit.execute as (input: {
       repo: string;
       message: string;
     }) => Promise<Record<string, unknown>>

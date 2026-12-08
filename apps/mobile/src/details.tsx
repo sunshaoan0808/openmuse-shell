@@ -19,15 +19,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Linking,
-  Platform,
-  Share,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, Linking, Platform, Share, Text, View } from "react-native";
 import {
   type ActionProposal,
   type Artifact,

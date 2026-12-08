@@ -161,10 +161,14 @@ export function BrowserToolCard({
           disabled={!browser || running}
           onPress={() => browser && open({ type: "browser", browser })}
           style={{ backgroundColor: "#F9F9FA", minHeight: 38, paddingVertical: 8 }}
-        >接管</Button>
+        >
+          接管
+        </Button>
       )}
       {!!error && (
-        <Button small icon={RotateCw} onPress={() => setRetry((attempt) => attempt + 1)}>重新连接预览</Button>
+        <Button small icon={RotateCw} onPress={() => setRetry((attempt) => attempt + 1)}>
+          重新连接预览
+        </Button>
       )}
     </Card>
   );

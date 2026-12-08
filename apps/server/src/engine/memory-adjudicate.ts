@@ -62,10 +62,7 @@ export function tokenizeForCompare(text: string): string[] {
 /**
  * 返回 nextText 中未在 allowedSources 任一文本中出现过的词（去重、稳定顺序）。
  */
-export function unknownWords(
-  nextText: string,
-  allowedSources: readonly string[]
-): string[] {
+export function unknownWords(nextText: string, allowedSources: readonly string[]): string[] {
   const allowed = new Set<string>();
   for (const src of allowedSources) {
     for (const t of tokenizeForCompare(src)) {
@@ -93,7 +90,7 @@ export function unknownWords(
 export function allowRewrite(
   nextText: string,
   allowedSources: readonly string[],
-  opts: { allowUnknown?: number } = {}
+  opts: { allowUnknown?: number } = {},
 ): { ok: boolean; unknown: string[]; reason?: string } {
   const unknown = unknownWords(nextText, allowedSources);
   const limit = opts.allowUnknown ?? 0;
@@ -115,14 +112,14 @@ export function allowRewrite(
 export function planRemoval(
   total: number,
   wouldDrop: number,
-  opts: { maxRatio?: number; keepAtLeast?: number } = {}
+  opts: { maxRatio?: number; keepAtLeast?: number } = {},
 ): number {
   const maxRatio = opts.maxRatio ?? 0.2;
   const keepAtLeast = opts.keepAtLeast ?? 4;
   if (total <= keepAtLeast) return 0;
   const cap1 = Math.floor(total * maxRatio);
   const cap2 = total - keepAtLeast;
-  let allowed = Math.min(cap1, cap2, wouldDrop);
+  const allowed = Math.min(cap1, cap2, wouldDrop);
   if (allowed <= 0) return 0;
   return allowed;
 }
@@ -132,11 +129,7 @@ export function planRemoval(
  * 只有明确标记为机器沉淀（source === "自动沉淀”）的条目才不算用户手写；
  * 其余一律算用户手写：source 缺失、REST 写入、工具写入、文本含 <!-- locked --> 标记。
  */
-export function isUserAuthored(record: {
-  id?: string;
-  source?: string;
-  text?: string;
-}): boolean {
+export function isUserAuthored(record: { id?: string; source?: string; text?: string }): boolean {
   const text = typeof record.text === "string" ? record.text : "";
   if (text.includes("<!-- locked -->")) return true;
   return record.source !== "自动沉淀";
