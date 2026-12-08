@@ -212,7 +212,7 @@ importers:
   apps/worker:
     dependencies:
       patchright:
-        specifier: ^1.63.0
+        specifier: 1.63.0
         version: 1.63.0
     devDependencies:
       '@types/node':
