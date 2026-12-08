@@ -188,7 +188,7 @@ export function zonesForNames(
 ): ZoneSpec[] {
   // 没上报能力的旧客户端：只给默认分区。绝不能把可选分区塞给它 ——
   // 它渲染不了 table，会显示成一堆竖线。
-  if (!names || !names.length) return DEFAULT_STORY_ZONES;
+  if (!names?.length) return DEFAULT_STORY_ZONES;
   const wanted = new Set(names.map((n) => n.trim()).filter(Boolean));
   return [...DEFAULT_STORY_ZONES, ...optionalEnabled].filter((z) => wanted.has(z.zone));
 }

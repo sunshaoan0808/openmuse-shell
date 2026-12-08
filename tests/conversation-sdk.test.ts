@@ -65,7 +65,7 @@ test("an emitted CopilotKit run error folds into backoff retries and never pause
   const queue = new ConversationQueue(storage, fake.clock);
   queue.enqueue({ id: "first", text: "First task" });
   queue.enqueue({ id: "second", text: "Second task" });
-  const send = (message: QueuedMessage) =>
+  const send = (_message: QueuedMessage) =>
     runConversationTurn(
       "default",
       () => core.runAgent({ agent }),

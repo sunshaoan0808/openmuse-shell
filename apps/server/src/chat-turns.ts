@@ -118,7 +118,7 @@ export function toggleReaction(
   id: string,
   messageId: string,
   emoji: string,
-  now: string,
+  _now: string,
 ): { next: Conversation; updated: StoredMessage | null } {
   const base = current ?? emptyConversation(id);
   const index = base.messages.findIndex((message) => message.id === messageId);

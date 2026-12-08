@@ -8,7 +8,6 @@ import {
   type ViewStyle,
 } from "react-native";
 import Markdown from "react-native-markdown-display";
-import { parseTableRows } from "../../../packages/domain/src/story-zones";
 import { assistantMarkdown, tidyAssistantText } from "./assistant-markdown";
 import {
   parseActionItems,

@@ -413,8 +413,8 @@ export async function executeModelTask(
             }),
           )
           .subscribe({
-            next: (event: any) => {
-              accumulator.push(event as RunEventLike);
+            next: (event: RunEventLike) => {
+              accumulator.push(event);
               if (event.type === EventType.RUN_ERROR && "message" in event)
                 runError = String(event.message);
             },

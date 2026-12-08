@@ -57,7 +57,6 @@ import {
   chromeHeight,
   headerScrollHandler,
   headerTranslateY,
-  markUserScroll,
   setChromeHeight,
   trackHeaderCollapse,
 } from "./src/header-scrim";

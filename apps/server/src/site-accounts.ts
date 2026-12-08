@@ -19,7 +19,7 @@ import type { Store } from "./db.ts";
 export const SITE_ACCOUNT_RECORD = "site_accounts";
 
 /** 易混字符：0/O、1/l/I，去掉后用户能看着屏幕抄对。 */
-const AMBIGUOUS = new Set(["O", "o", "l", "I", "1", "0"]);
+const _AMBIGUOUS = new Set(["O", "o", "l", "I", "1", "0"]);
 const LOWER = "abcdefghijkmnpqrstuvwxyz"; // 无 l、o
 const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // 无 I、O
 const DIGIT = "23456789"; // 无 0、1

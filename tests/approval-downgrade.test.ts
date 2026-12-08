@@ -12,11 +12,7 @@ import {
   getApprovalService,
   setApprovalRuntime,
 } from "../apps/server/src/engine/approval-store.ts";
-import {
-  type ApprovalRecord,
-  downgradeScope,
-  type GrantScope,
-} from "../apps/server/src/engine/approvals.ts";
+import { type ApprovalRecord, downgradeScope } from "../apps/server/src/engine/approvals.ts";
 import { attachAuditStore } from "../apps/server/src/engine/audit-store.ts";
 import {
   getApprovalBackend,

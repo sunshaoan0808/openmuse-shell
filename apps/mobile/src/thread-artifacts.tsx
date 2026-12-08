@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { ChevronRight, Code2, Copy, FileText, Link2, Save, Share2 } from "lucide-react-native";
+import { ChevronRight, Code2, FileText, Link2, Save, Share2 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { z } from "zod";

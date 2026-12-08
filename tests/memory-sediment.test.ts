@@ -67,8 +67,8 @@ test("parseSedimentPlan：裸 JSON / ```包裹 / 前后有解释 都能认出来
     revise: [{ id: "abcdef1234567890", text: "代号是白虎" }],
   };
   assert.deepEqual(parseSedimentPlan(raw, known), expected);
-  assert.deepEqual(parseSedimentPlan("```json\n" + raw + "\n```", known), expected);
-  assert.deepEqual(parseSedimentPlan("好的，结果如下：\n" + raw + "\n以上。", known), expected);
+  assert.deepEqual(parseSedimentPlan(`\`\`\`json\n${raw}\n\`\`\``, known), expected);
+  assert.deepEqual(parseSedimentPlan(`好的，结果如下：\n${raw}\n以上。`, known), expected);
 });
 
 test("parseSedimentPlan：垃圾输入一律当没有内容，不抛异常", () => {

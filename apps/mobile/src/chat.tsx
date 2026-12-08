@@ -61,12 +61,7 @@ import { guard } from "./crash-log";
 import { shouldCancelDictation } from "./dictation";
 import { hapticLongPress, hapticPress, hapticSuccess, hapticTap, hapticWarn } from "./haptics";
 import { beginUserScroll, endUserScroll, userScrollActive } from "./header-collapse";
-import {
-  getChromeHeight,
-  headerScrollHandler,
-  markUserScroll,
-  trackHeaderCollapse,
-} from "./header-scrim";
+import { getChromeHeight, headerScrollHandler, trackHeaderCollapse } from "./header-scrim";
 import {
   captureImage,
   documentUploadMessage,
@@ -186,14 +181,14 @@ const noFocusRing =
 function useDetailTool(
   options: {
     name: string;
-    render: (props: { args?: any; result?: any; status?: string }) => ReactNode;
+    render: (props: ToolRenderProps) => ReactNode;
   } & Record<string, unknown>,
 ) {
   const { name, render, ...rest } = options;
   // props 原样透传：这里只加一层"一行 + 展开"的外壳，不改各卡片拿到的东西。
-  const wrapped = (props: { args?: any; result?: any; status?: string }) => (
+  const wrapped = (props: ToolRenderProps) => (
     <ToolDetailRow name={name} loading={props.status !== "complete"}>
-      {render(props as { args?: any; result?: any; status?: string })}
+      {render(props)}
     </ToolDetailRow>
   );
   (useRenderTool as unknown as (o: Record<string, unknown>) => void)({
@@ -253,7 +248,7 @@ function DetailToolRegistration({ meta }: { meta: ChatToolMeta }) {
   return null;
 }
 
-type ToolRenderProps = { args?: any; result?: any; status?: string };
+type ToolRenderProps = { args: Record<string, unknown>; result?: unknown; status?: string };
 
 /** 参数摘要（git / workspace / read_image 这类没有专属卡的工具的降级细节）。 */
 const ARG_LABELS: Record<string, string> = {
@@ -657,12 +652,12 @@ export function ChatScreen({
   thread?: Selection;
   active?: boolean;
 }) {
-  const { api, notify, open, workspace: w, refresh, navigate } = useWorkspace();
+  const { api, notify, open, workspace: w, refresh } = useWorkspace();
   const { refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: savedThreads, mainId, claimPrompt } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
   // 剧本模式按会话走：同一条运行时上，一条会话写剧本、另一条跑 agent 是常态。
-  const storyZones = selection.storyMode ? DEFAULT_STORY_ZONES : null;
+  const _storyZones = selection.storyMode ? DEFAULT_STORY_ZONES : null;
   const threadId = savedThreads ? selection.id : "local-main";
   const agentId = `openmuse-${threadId}`;
   const { agent, isReady } = useAgent({ agentId, runtimeAgentId: "default", threadId });

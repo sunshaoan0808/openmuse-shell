@@ -40,6 +40,7 @@ test("CopilotKitProvider 的 headers 仍然取自 token state", () => {
     .find((line) => line.includes("headers=") && line.includes("Authorization"));
   assert.ok(headers, "App.tsx 里应能找到 CopilotKitProvider 的 headers 配置");
   assert.ok(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: 断言的正是源码里的字面量 ${token}
     headers.includes("${token}"),
     "headers 必须引用 token state；写成常量的话令牌轮换就传不进去了",
   );

@@ -98,7 +98,7 @@ test("凭据走 GIT_ASKPASS：远端只认凭据，且凭据不出现在命令�
     return BwrapSandbox.open({ taskId: "git-cred", network: "egress" }, sandboxes());
   });
 
-  const secret = "tok_" + "x".repeat(24);
+  const secret = `tok_${"x".repeat(24)}`;
   await box.write(
     ".openmuse-askpass.sh",
     '#!/bin/sh\ncase "$1" in *[Uu]sername*) echo openmuse;; *) echo "$OPENMUSE_GIT_TOKEN";; esac\n',

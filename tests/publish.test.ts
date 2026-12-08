@@ -298,5 +298,5 @@ test("没有封面时 /cover 是 404，不泄漏任何东西", async () => {
   const file = await upload("无封面.md", "x");
   const { body } = await publishWith(file.id, {});
   assert.equal((await app.request(`/p/${tokenOf(body.url ?? "")}/cover`)).status, 404);
-  assert.equal((await app.request("/p/" + "a".repeat(32) + "/cover")).status, 404);
+  assert.equal((await app.request(`/p/${"a".repeat(32)}/cover`)).status, 404);
 });

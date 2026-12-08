@@ -150,7 +150,7 @@ async function selfToken(deps: ResumeDeps): Promise<string | null> {
  */
 export async function resumeTurn(
   deps: ResumeDeps,
-  owner: string,
+  _owner: string,
   threadId: string,
   messages: readonly Record<string, unknown>[],
 ): Promise<boolean> {

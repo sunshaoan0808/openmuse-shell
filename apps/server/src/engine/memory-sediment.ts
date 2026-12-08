@@ -24,7 +24,7 @@ import {
   type MemoryStore,
   rememberMemory,
 } from "./memory-dedupe.ts";
-import { appendMemoryLog, type MemoryLogWriter, type MemorySnapshot } from "./memory-log.ts";
+import { appendMemoryLog, type MemoryLogWriter } from "./memory-log.ts";
 import { TEMP_WARM } from "./memory-temperature.ts";
 
 /**
