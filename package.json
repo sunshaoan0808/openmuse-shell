@@ -26,7 +26,8 @@
     "dev:worker": "tsx apps/server/src/worker-entry.ts",
     "start:worker": "node dist/apps/server/src/worker-entry.js",
     "dev:browser": "node --env-file=.env --import tsx apps/worker/src/index.ts",
-    "test:computer": "tsx --test apps/computer/smoke.test.ts"
+    "test:computer": "tsx --test apps/computer/smoke.test.ts",
+    "test:worker": "node --experimental-strip-types --test apps/worker/tests/lifecycle.test.ts"
   },
   "dependencies": {
     "@ag-ui/client": "0.0.59",

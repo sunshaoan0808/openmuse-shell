@@ -101,7 +101,7 @@ test("Docker Chromium opens public sites, renders, navigates and restores its sa
           "--input-type=module",
           "-e",
           `
-        import { chromium } from 'playwright';
+        import { chromium } from "patchright";
         const context = await chromium.launchPersistentContext('/data/${id}/profile', {headless:true});
         const page = await context.newPage();
         await page.goto('https://example.com');

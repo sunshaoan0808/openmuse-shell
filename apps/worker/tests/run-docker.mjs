@@ -23,7 +23,7 @@ try {
     "--pids-limit=256",
     "--tmpfs",
     "/tmp:size=256m,mode=1777",
-    "--shm-size=256m",
+    "--shm-size=1g",
     "--volume",
     "/data",
     "--publish",

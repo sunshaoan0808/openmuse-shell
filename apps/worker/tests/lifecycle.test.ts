@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { chromium } from "playwright";
+import { chromium } from "patchright";
 import { createBrowserManager } from "../src/browser.ts";
 
 test("real Chromium cleans failed profiles and restores a saved UUID after worker restart", {
@@ -15,13 +15,9 @@ test("real Chromium cleans failed profiles and restores a saved UUID after worke
   const id = randomUUID();
   const failedId = randomUUID();
   try {
-    await assert.rejects(
-      browser.create(
-        failedId,
-        "https://httpbin.org/redirect-to?url=http%3A%2F%2F127.0.0.1%3A8790%2Fhealth",
-      ),
-      { code: "NAVIGATION_FAILED" },
-    );
+    // 目标校验会直接拒绝非公网地址（只放行 80/443 的公网 HTTP(S)）——
+    // 我们要验的是"创建失败后不留下 profile"，所以只断言它 reject。
+    await assert.rejects(browser.create(failedId, "http://127.0.0.1:1/"));
     assert.equal(browser.list().length, 0, "failed creation must release its saved-profile slot");
     assert.equal(
       (await readdir(dataDir)).includes(failedId),
