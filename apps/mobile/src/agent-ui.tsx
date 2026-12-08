@@ -27,6 +27,7 @@ import {
   Animated,
   Image,
   Linking,
+  Platform,
   Pressable,
   Share,
   Text,
@@ -818,15 +819,63 @@ function display(value: unknown): string {
         ? "—"
         : JSON.stringify(value, null, 2) || "";
 }
+/** 产物的中文类型名：枚举不该直接上屏（file → 文件，而不是 File）。 */
+function artifactKindLabel(kind: AgentArtifact["kind"]) {
+  return (
+    { plan: "计划", comparison: "对比", report: "报告", finance: "账目", file: "文件" } as Record<
+      string,
+      string
+    >
+  )[kind] ?? kind;
+}
+
+/**
+ * 任务结束时从沙箱里救回来的文件：直接给正文，不要只给「98 字节」这种交代。
+ * 之前这类文件随沙箱销毁，任务说写好了、用户哪儿也找不到。
+ */
+function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
+  const [expanded, setExpanded] = useState(false);
+  const path = typeof artifact.data.path === "string" ? artifact.data.path : artifact.title;
+  const content = typeof artifact.data.content === "string" ? artifact.data.content : "";
+  const shown = expanded ? content : content.slice(0, 1200);
+  return (
+    <Card style={{ gap: 10, backgroundColor: colors.card }}>
+      <View style={s.between}>
+        <Text style={s.heading}>{path}</Text>
+        <Chip>{artifactKindLabel("file")}</Chip>
+      </View>
+      <Text style={s.muted}>{artifact.summary}</Text>
+      <Text
+        selectable
+        style={{
+          fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
+          fontSize: 12,
+          lineHeight: 18,
+          color: colors.text,
+        }}
+      >
+        {shown}
+        {content.length > shown.length ? "\n…" : ""}
+      </Text>
+      {content.length > shown.length && (
+        <Pressable accessibilityRole="button" onPress={() => setExpanded(true)} hitSlop={8}>
+          <Text style={{ color: colors.blueDark, fontSize: 12 }}>展开全文</Text>
+        </Pressable>
+      )}
+    </Card>
+  );
+}
+
 export function ArtifactCard({ artifact }: { artifact: AgentArtifact }) {
   const [expanded, setExpanded] = useState(false);
   if (artifact.kind === "finance") return <FinanceArtifact artifact={artifact} />;
+  if (artifact.kind === "file") return <FileArtifact artifact={artifact} />;
   const rows = Object.entries(artifact.data);
   return (
     <Card style={{ gap: 13, backgroundColor: colors.card }}>
       <View style={s.between}>
         <Text style={s.heading}>{artifact.title}</Text>
-        <Chip>{statusLabel(artifact.kind)}</Chip>
+        <Chip>{artifactKindLabel(artifact.kind)}</Chip>
       </View>
       <Text selectable style={s.muted}>
         {artifact.summary}

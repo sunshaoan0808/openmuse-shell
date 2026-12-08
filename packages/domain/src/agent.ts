@@ -146,7 +146,7 @@ export interface AgentMemory {
 export interface AgentArtifact {
   id: string;
   taskId: string;
-  kind: "plan" | "comparison" | "finance" | "report";
+  kind: "plan" | "comparison" | "finance" | "report" | "file";
   title: string;
   summary: string;
   data: Record<string, unknown>;

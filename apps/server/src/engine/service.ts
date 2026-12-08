@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { z } from "zod";
 import {
   type AgentArtifact,
@@ -40,6 +41,7 @@ import type { Files } from "../files.ts";
 import { revokeGitHandles } from "../git-proxy.ts";
 import { backgroundFailure } from "../log.ts";
 import { defaultSandboxRoot, destroySandbox } from "../sandbox.ts";
+import { collectSalvageable } from "./sandbox-salvage.ts";
 import { SearchService } from "../search.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
@@ -1195,6 +1197,46 @@ export class AgentService {
       plan: task.plan.map((s) => ({ ...s, status: "succeeded" as const })),
     };
   }
+  /**
+   * 把沙箱工作区里的文本文件转成 agent artifact（kind=file），返回转换个数。
+   * 失败只记日志：收尾环节不能把任务从 succeeded 变成 failed。
+   */
+  private async salvageSandboxFiles(
+    owner: string,
+    task: AgentTask,
+    root: string,
+    sandboxId: string,
+  ): Promise<number> {
+    try {
+      const files = await collectSalvageable(join(root, sandboxId, "workspace"));
+      if (!files.length) return 0;
+      const ids: string[] = [];
+      for (const file of files) {
+        const artifact = await this.artifact(
+          owner,
+          task,
+          "file" as AgentArtifact["kind"],
+          file.path,
+          `${file.bytes} 字节 · 任务产出`,
+          { path: file.path, content: file.content, bytes: file.bytes },
+          `file:${file.path}`,
+        );
+        ids.push(artifact.id);
+      }
+      await this.db.compareAndSwap(
+        owner,
+        "tasks",
+        task.id,
+        {},
+        { artifactIds: [...new Set([...(task.artifactIds ?? []), ...ids])] },
+      );
+      return ids.length;
+    } catch (error) {
+      backgroundFailure("salvage-sandbox-files", error);
+      return 0;
+    }
+  }
+
   private async publishOutcome(owner: string, saved: AgentTask) {
     // 照 Muse 的"用完就销毁"：任务一到终态，就把它名下的短时凭据全部吊销（显式吊销，不靠过期）
     try {
@@ -1210,7 +1252,16 @@ export class AgentService {
       // 沙箱"任务结束即重置"：任务里如果建过一次性工作区，这里连目录一起删掉
       const sandboxId = typeof saved.state?.sandboxId === "string" ? saved.state.sandboxId : "";
       if (sandboxId) {
-        const removed = await destroySandbox(defaultSandboxRoot(this.config.dataDir), sandboxId);
+        const root = defaultSandboxRoot(this.config.dataDir);
+        // 沙箱马上要删：先把这一轮写出来的文本文件转成产物。
+        // 不转的话 workspace_write_file 等于写进一个即将被删掉的目录 ——
+        // 任务说「已写入」，用户在任何地方都找不到（2026-12-08 五种任务实测）。
+        const salvaged = await this.salvageSandboxFiles(owner, saved, root, sandboxId);
+        if (salvaged)
+          console.log(
+            `[sandbox] 任务 ${saved.id.slice(0, 8)} 结束，${salvaged} 个文件转成产物`,
+          );
+        const removed = await destroySandbox(root, sandboxId);
         if (removed)
           console.log(`[sandbox] 任务 ${saved.id.slice(0, 8)} 结束，沙箱 ${sandboxId} 已重置`);
       }
