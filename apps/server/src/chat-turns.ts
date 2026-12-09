@@ -308,6 +308,7 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
   )
     return { status: "succeeded" };
   let produced = false;
+  let text = "";
   // 只调了工具、没有一句正文：用户屏幕上什么都没得到，按失败处理并触发续跑。
   // 工具调用本身不是「回答」——细节归任务/动态，前台只认看得见的话。
   let spoke = false;
@@ -323,11 +324,20 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
     ) {
       produced = true;
       spoke = true;
+      text += event.delta;
       continue;
     }
     if (event.type === "TOOL_CALL_START" || event.type === "TOOL_CALL_ARGS") produced = true;
   }
   if (!produced) return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑" };
+  // 流提前收尾会把半句话当答案存下来（实测一条回答停在「**这类」）。
+  // 判据：中文为主的回答、超过 120 字、末尾不是任何收尾标点 —— 按失败重来，
+  // 否则用户看到的是一段断掉的话，而界面显示「已完成」。
+  const body = text.trim();
+  const endsCleanly = /[。！？!?….:：;；,，、)"'”』】）》*`~\]]$/.test(body);
+  const mostlyChinese = (body.match(/[\u4e00-\u9fff]/g)?.length ?? 0) > body.length * 0.3;
+  if (body.length > 120 && mostlyChinese && !endsCleanly)
+    return { status: "failed", error: "回答中途断了（上游提前结束），已安排重新生成" };
   if (!spoke) return { status: "failed", error: "这一轮只调了工具、没有给出回答，已安排自动续跑" };
   return { status: "succeeded" };
 }

@@ -299,3 +299,20 @@ test("真正的空流仍然判失败（别把上面那条当成万能豁免）",
   const outcome = turnOutcome([] as never);
   assert.equal(outcome.status, "failed");
 });
+
+test("半句话结尾（中文长回答没标点）判失败，别当完成", () => {
+  const body =
+    "老板，这句我得说实话：完蛋和暂时安全一样，都是偷懒的说法。先把两件事拆开——很多人把共识风险当密码学风险。" +
+    "锁会不会被撬是另一回事，能不能及时换锁才是真风险，而这件事我比密码学本身更不放心，历史上这类共识向来慢，而这次拖不起。" +
+    "还有一个我不太愿意戳破的点：这类";
+  const events = [{ type: "TEXT_MESSAGE_CONTENT", delta: body }] as never;
+  const outcome = turnOutcome(events);
+  assert.equal(outcome.status, "failed");
+  assert.match(String(outcome.error), /中途断了/);
+});
+
+test("正常收尾的中文长回答仍是 succeeded", () => {
+  const body = `${"这是一个完整段落，说明事情的两面以及我的判断。".repeat(8)}结论是：短期波动，长期看共识。`;
+  const events = [{ type: "TEXT_MESSAGE_CONTENT", delta: body }] as never;
+  assert.equal(turnOutcome(events).status, "succeeded");
+});

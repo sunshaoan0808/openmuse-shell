@@ -46,7 +46,6 @@ import { z } from "zod";
 import type { ActionProposal } from "../../../packages/domain/src";
 import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { orderByTurn } from "../../../packages/domain/src/turn-order";
-import { RunActivityCard, stepsOfCurrentRun } from "./activity-card";
 import { useAgentPhase, useAgentWorkspace } from "./agent-workspace";
 import { humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
@@ -1722,13 +1721,6 @@ export function ChatScreen({
           ))}
         </View>
       )}
-      {/* 本次跑动的任务流（对齐 Muse 的 activity 卡：行是任务，不是工具调用） */}
-      <RunActivityCard
-        steps={stepsOfCurrentRun(messages)}
-        running={busy || agent.isRunning}
-        startedAtMs={runStart}
-        endedAtMs={runEnd}
-      />
       {/* 并行子任务：Muse 会在聊天里按行列出现在跑的子代理，我们的派活任务也回到这里 */}
       <RunningTasks />
       {(busy || agent.isRunning) && (
