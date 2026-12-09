@@ -761,6 +761,8 @@ export function ChatScreen({
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const runLock = useRef(false);
+  // 已经乐观上屏的消息 id：run() 里不再重复 addMessage
+  const optimistic = useRef<Set<string>>(new Set());
   const [saveError, setSaveError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -958,7 +960,9 @@ export function ChatScreen({
       runLock.current = true;
       setBusy(true);
       setError("");
-      if (message) agent.addMessage({ id: message.id, role: "user", content: message.text });
+      // 点发送时已经上屏（见 enqueue）；这里只在没有乐观上屏时补一次
+      if (message && !optimistic.current.has(message.id))
+        agent.addMessage({ id: message.id, role: "user", content: message.text });
       try {
         await runConversationTurn(
           agentId,
@@ -1032,7 +1036,12 @@ export function ChatScreen({
   }, [loaded, isReady, queue, flush, outbox.pending.length]);
   const enqueue = useCallback(
     (text: string) => {
-      queue.enqueue({ id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, text });
+      const id = `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // 点发送就上屏：之前要等 releaseStaleRun() 的网络往返（上一轮没收尾时更久），
+      // 手感就是「按下去卡一秒才出现」。
+      optimistic.current.add(id);
+      agent.addMessage({ id, role: "user", content: text });
+      queue.enqueue({ id, text });
       followLatest.current = true;
       setAwayFromLatest(false);
       flush();
@@ -1050,6 +1059,8 @@ export function ChatScreen({
         if (snapshot.paused) queue.resume();
       }
       const id = `choice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      optimistic.current.add(id);
+      agent.addMessage({ id, role: "user", content: text });
       const completion = new Promise<void>((resolve, reject) => {
         choiceCompletions.current.set(id, { resolve, reject });
       });
