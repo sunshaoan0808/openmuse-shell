@@ -16,6 +16,7 @@
 import { randomUUID } from "node:crypto";
 import type { Conversation } from "../chat-turns.ts";
 import { conversationRecordId } from "../threads.ts";
+import { trimHistory } from "./history.ts";
 
 /** 同一轮最多续跑几次（避免模型/配置坏了导致无限重跑）。 */
 export const MAX_RESUME_ATTEMPTS = 2;

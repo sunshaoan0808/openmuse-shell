@@ -1041,7 +1041,20 @@ export function ChatScreen({
         );
         await Promise.all([refresh(), refreshAgent()]);
         // 这一轮的服务端副本此刻可能还在写，拉不到也没关系：下次打开时游标会补上
-        await syncConversation().catch(() => {});
+        const synced = await syncConversation().catch(() => null);
+        // 上游空返回 + 服务端已安排续跑：答案要 30~60 秒后才落库。
+        // 之前这里就收工了 —— 界面停在「正在自动重试」，用户看到的是「发了没回复」。
+        // 现在按游标继续补拉（最多 90 秒），答案一落地就上屏。
+        const turn = (synced?.turn ?? null) as { status?: string; error?: string } | null;
+        if (turn?.status === "failed" && /自动续跑|重新生成|自动重试/.test(turn.error ?? "")) {
+          setRunPhase("正在自动重试…");
+          const recovered = await waitForServerAnswer(message?.id);
+          setRunPhase("");
+          if (recovered) {
+            await Promise.all([refresh(), refreshAgent()]);
+            await syncConversation().catch(() => {});
+          }
+        }
       } catch (error) {
         // 照 Muse：断线是状态，不是失败。服务端那一支还在写，按游标把答案补回来。
         const text = error instanceof Error ? error.message : String(error);

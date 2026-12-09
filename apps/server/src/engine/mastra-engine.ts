@@ -14,6 +14,7 @@ import { chatInstructions, jevInstructions } from "./chat-prompt.ts";
 import { chatToolsOnDemand } from "./chat-tool-sets.ts";
 import type { ChatToolContext } from "./chat-tools.ts";
 import { lastUserText } from "./chat-tools.ts";
+import { trimHistory } from "./history.ts";
 import { forMastra } from "./mastra-tools.ts";
 import { mcpTools } from "./mcp-tools.ts";
 import type { AgentService } from "./service.ts";
@@ -215,8 +216,13 @@ export function createMastraChatAgent(
       extra && Array.isArray(messages)
         ? [{ role: "system", content: `## Context from the application\n${extra}` }, ...messages]
         : messages;
+    // 历史按字数预算裁剪：长会话（实测 416 条 / 650 万字）整段发给上游时，
+    // 网关会回 200 但零内容，用户看到的就是「发了没回复」。
+    const trimmed = Array.isArray(withContext)
+      ? trimHistory(withContext as { role?: string; content?: unknown }[])
+      : withContext;
     return stream(
-      withContext as never,
+      trimmed as never,
       {
         ...opts,
         maxSteps: chatMaxSteps,
@@ -299,7 +305,19 @@ export function createMastraChatAgent(
               } as BaseEvent);
               subscriber.complete();
             },
-            complete: () => subscriber.complete(),
+            complete: () => {
+              // 上游「成功但零内容」：实测网关回 200、5 秒，AG-UI 侧只剩 RUN_STARTED，
+              // 以前这种轮次直接判失败、等 60 秒续跑 —— 用户体感就是「发了没回复」。
+              // 这里原地重试，最多 MAX_RUN_ATTEMPTS 次。
+              if (!produced && n < MAX_RUN_ATTEMPTS) {
+                console.warn(`[mastra] 上游空返回，第 ${n} 次原地重试（上限 ${MAX_RUN_ATTEMPTS}）`);
+                setTimeout(() => {
+                  if (!subscriber.closed) attempt(n + 1).subscribe(subscriber);
+                }, 700 * n);
+                return;
+              }
+              subscriber.complete();
+            },
           });
           return () => sub.unsubscribe();
         });
