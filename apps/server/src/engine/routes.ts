@@ -157,6 +157,22 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     c.json(await service.revokeCredential(c.get("owner"), c.req.param("id"), "manual")),
   );
   app.post("/ideas/refresh", async (c) => c.json(await service.refreshIdeas(c.get("owner"))));
+  /**
+   * 一条时间线（照 Muse 的 ActivityScreen）：任务 / 审批 / 产物按时间合成一条流。
+   */
+  app.get("/timeline", async (c) => {
+    const url = new URL(c.req.url);
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const before = url.searchParams.get("before") ?? undefined;
+    return c.json(
+      await service.timeline(c.get("owner"), {
+        limit: Number.isFinite(limit) ? limit : 50,
+        before: before ?? undefined,
+      }),
+    );
+  });
+
+
   /** 分页取灵感（照 Muse 的 IdeaCardsPaginationJson） */
   app.get("/ideas", async (c) => {
     const limit = Number(c.req.query("limit") ?? 20);

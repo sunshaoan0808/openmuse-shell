@@ -1137,7 +1137,10 @@ export function ActivityScreen() {
   const [filter, setFilter] = useState("all");
   // 待审批（P1b 服务端）：跟活动页一起轮询。取不到时安静降级成空列表 —— 不弹错、不挡别的区块。
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  const [busy, setBusy] = useState<{ id: string; scope: ApprovalScope | "deny" } | null>(null);
+  const [busy, setBusy] = useState<{
+    id: string;
+    scope: ApprovalScope | "deny" | "deny-always";
+  } | null>(null);
   useEffect(() => {
     let alive = true;
     const tick = async () => {
@@ -1158,11 +1161,15 @@ export function ActivityScreen() {
   const pending = w.actions.filter((a) => a.status === "awaiting_review");
   const actions = w.actions.filter((a) => filter === "all" || a.status === "awaiting_review");
   /** 批准 / 拒绝一条：成功后本地立刻移除（不等下一次轮询）；失败保留该行并提示一次。 */
-  const decide = async (approval: PendingApproval, scope: ApprovalScope | "deny") => {
+  const decide = async (
+    approval: PendingApproval,
+    scope: ApprovalScope | "deny" | "deny-always",
+  ) => {
     if (busy) return;
     setBusy({ id: approval.id, scope });
     try {
-      if (scope === "deny") await api.denyApproval(approval.id);
+      if (scope === "deny" || scope === "deny-always")
+        await api.denyApproval(approval.id, undefined, scope === "deny-always");
       else await api.approveApproval(approval.id, scope);
       setApprovals((prev) => prev.filter((a) => a.id !== approval.id));
       void refresh();
@@ -1191,7 +1198,7 @@ export function ActivityScreen() {
               approval={a}
               busy={busy && busy.id === a.id ? busy.scope : null}
               onDecide={(scope) => void decide(a, scope)}
-              onDeny={() => void decide(a, "deny")}
+              onDeny={(always) => void decide(a, always ? "deny-always" : "deny")}
             />
           ))}
         </Card>

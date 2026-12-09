@@ -5,7 +5,7 @@
  * 原则：服务端返回什么都不能让界面崩 —— 坏行丢弃、字段缺失给兜底，不抛错。
  */
 
-export type ApprovalScope = "once" | "session" | "24h";
+export type ApprovalScope = "once" | "session" | "24h" | "today" | "always";
 
 export interface PendingApproval {
   id: string;
@@ -17,7 +17,13 @@ export interface PendingApproval {
 }
 
 /** 三档顺序固定：一次 → 本会话 → 24 小时（界面按此顺序排按钮，别按后端口径另排一套）。 */
-export const APPROVAL_SCOPES: readonly ApprovalScope[] = ["once", "session", "24h"];
+export const APPROVAL_SCOPES: readonly ApprovalScope[] = [
+  "once",
+  "session",
+  "today",
+  "24h",
+  "always",
+];
 
 export function isApprovalScope(value: unknown): value is ApprovalScope {
   return typeof value === "string" && (APPROVAL_SCOPES as readonly string[]).includes(value);
@@ -27,6 +33,8 @@ export function isApprovalScope(value: unknown): value is ApprovalScope {
 export function scopeLabel(scope: ApprovalScope): string {
   if (scope === "once") return "只允许这一次";
   if (scope === "session") return "本会话内";
+  if (scope === "today") return "今天内";
+  if (scope === "always") return "永久允许";
   return "24 小时内";
 }
 

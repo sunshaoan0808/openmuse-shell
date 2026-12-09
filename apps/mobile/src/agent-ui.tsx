@@ -292,20 +292,119 @@ export function ChatWork() {
 export function needsMe(task: AgentTask) {
   return ["waiting_input", "waiting_approval"].includes(task.status);
 }
+/** 时间线事件（服务端合并任务 / 审批 / 产物，客户端只负责分组）。 */
+type TimelineEvent = {
+  id: string;
+  at: string;
+  kind: "task" | "approval" | "artifact";
+  title: string;
+  detail?: string;
+  status?: string;
+  refId: string;
+};
+
+/** 按天分组：「今天 / 昨天 / 12 月 7 日」，与动态页同一套口径。 */
+function groupTimeline(events: TimelineEvent[]): { day: string; items: TimelineEvent[] }[] {
+  const dayKey = (iso: string) => {
+    const date = new Date(iso);
+    const today = new Date();
+    const sameDay = (a: Date, b: Date) =>
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+    if (sameDay(date, today)) return "今天";
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (sameDay(date, yesterday)) return "昨天";
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+  };
+  const out: { day: string; items: TimelineEvent[] }[] = [];
+  for (const event of events) {
+    const day = dayKey(event.at);
+    const bucket = out.find((entry) => entry.day === day);
+    if (bucket) bucket.items.push(event);
+    else out.push({ day, items: [event] });
+  }
+  return out;
+}
+
 export function AgentActivityScreen() {
   const { data } = useAgentWorkspace();
-  const { workspace: w, open } = useWorkspace();
+  const { workspace: w, open, api } = useWorkspace();
   // 默认落在"待我处理"：需要人的事排最前，其余按时间。
   const [filter, setFilter] = useState("待我处理");
   const pendingActions = w.actions.filter((action) => action.status === "awaiting_review");
   const queue = (data?.tasks || []).filter(needsMe);
+  const [kindFilter, setKindFilter] = useState("全部类目");
+  // 时间线（照 Muse 的 ActivityScreen）：任务 / 审批 / 产物合成一条流，按天分组。
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [timelineBusy, setTimelineBusy] = useState(false);
+  const [events, setEvents] = useState<
+    {
+      id: string;
+      at: string;
+      kind: "task" | "approval" | "artifact";
+      title: string;
+      detail?: string;
+      status?: string;
+      refId: string;
+    }[]
+  >([]);
+  useEffect(() => {
+    if (!timelineOpen) return;
+    let alive = true;
+    setTimelineBusy(true);
+    void api
+      .timeline(80)
+      .then((data) => {
+        if (alive) setEvents(data.events ?? []);
+      })
+      .catch(() => {
+        if (alive) setEvents([]);
+      })
+      .finally(() => {
+        if (alive) setTimelineBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [timelineOpen, api]);
+  const kindLabel: Record<string, string> = {
+    agent: "智能体",
+    document: "文档",
+    monitor: "监控",
+    plan: "计划",
+    finance: "财务",
+  };
   const tasks = [...(data?.tasks || [])]
     .filter((task) => {
       if (filter === "待我处理") return needsMe(task);
       if (filter === "全部") return true;
       return filter === "进行中" ? activeTask(task) : !activeTask(task);
     })
+    .filter((task) => kindFilter === "全部类目" || task.kind === kindFilter)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // 照 Muse 的 ActivityDaySection：按天分段，「今天 / 昨天 / 12 月 7 日」。
+  const dayKey = (iso: string) => {
+    const date = new Date(iso);
+    const today = new Date();
+    const sameDay = (a: Date, b: Date) =>
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+    if (sameDay(date, today)) return "今天";
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (sameDay(date, yesterday)) return "昨天";
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+  };
+  const grouped: { day: string; items: typeof tasks }[] = [];
+  for (const task of tasks) {
+    const day = dayKey(task.updatedAt);
+    const bucket = grouped.find((entry) => entry.day === day);
+    if (bucket) bucket.items.push(task);
+    else grouped.push({ day, items: [task] });
+  }
   const nothingWaiting = !tasks.length && !pendingActions.length;
   return (
     <View style={{ gap: 20 }}>
@@ -341,8 +440,25 @@ export function AgentActivityScreen() {
           }
         />
       )}
-      {tasks.map((task) => (
-        <TaskCard key={task.id} task={task} />
+      <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+        {["全部类目", "agent", "document", "monitor", "plan", "finance"].map((kind) => (
+          <Button
+            key={kind}
+            small
+            primary={kindFilter === kind}
+            onPress={() => setKindFilter(kind)}
+          >
+            {kind === "全部类目" ? kind : (kindLabel[kind] ?? kind)}
+          </Button>
+        ))}
+      </View>
+      {grouped.map((group) => (
+        <View key={group.day} style={{ gap: 10 }}>
+          <Text style={[s.small, { marginTop: 2 }]}>{group.day}</Text>
+          {group.items.map((task) => (
+            <TaskCard key={task.id} task={task} />
+          ))}
+        </View>
       ))}
       {!tasks.length && (filter !== "待我处理" || nothingWaiting) && (
         <Empty
@@ -355,8 +471,39 @@ export function AgentActivityScreen() {
           }
         />
       )}
-      <SectionHeading title="复核与回执" />
+      <View style={s.between}>
+        <SectionHeading title="复核与回执" />
+        <Button small onPress={() => setTimelineOpen(true)}>
+          时间线
+        </Button>
+      </View>
       <ActivityScreen />
+      {timelineOpen && (
+        <Sheet title="时间线" subtitle="任务 · 审批 · 产物" onClose={() => setTimelineOpen(false)}>
+          {timelineBusy && <Text style={s.small}>正在加载…</Text>}
+          {!timelineBusy && !events.length && <Text style={s.small}>还没有可显示的事件。</Text>}
+          {groupTimeline(events).map((group) => (
+            <View key={group.day} style={{ gap: 6 }}>
+              <Text style={s.small}>{group.day}</Text>
+              {group.items.map((event) => (
+                <View key={event.id} style={[s.row, { gap: 10, paddingVertical: 6 }]}>
+                  <Text style={{ width: 18, textAlign: "center" }}>
+                    {event.kind === "task" ? "◍" : event.kind === "approval" ? "⚖" : "▤"}
+                  </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text numberOfLines={1} style={s.text}>
+                      {event.title}
+                    </Text>
+                    <Text numberOfLines={1} style={s.small}>
+                      {[event.status, event.detail].filter(Boolean).join(" · ").slice(0, 80)}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ))}
+        </Sheet>
+      )}
     </View>
   );
 }

@@ -492,6 +492,21 @@ export async function runToolCall(
       missing.length > 0 ? `${base}（还没有被授权的目标：${missing.join("、")}）` : base;
     if (backend) {
       // 登记的参数摘要**已经按评估结论脱敏 + 截断**，与审计行、与模型看到的内容一致。
+      // 永久拒绝名单：用户点过「别再问」的操作，直接拒，不再生成待审批。
+      if (await backend.isBlocked?.({ owner, tool: tool.name })) {
+        line(`outcome=blocked_by_user ${where(assessment)}`);
+        emit("blocked", "refused", assessment, {
+          reason: "你把这个操作设成了永久拒绝",
+          args,
+        });
+        throw new Error(
+          blockedMessage(
+            tool.name,
+            "你之前把这个操作设成了永久拒绝（在审批页可以解除）",
+            "不要换个说法再发同一个调用；需要的话让用户先解除。",
+          ),
+        );
+      }
       const approval = await backend.registerApproval({
         tool: tool.name,
         owner,

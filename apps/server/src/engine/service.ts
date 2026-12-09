@@ -53,6 +53,7 @@ import {
   pageLines,
   withoutRelativeTimes,
 } from "./page-diff.ts";
+import { getApprovalService } from "./approval-store.ts";
 import { collectSalvageable } from "./sandbox-salvage.ts";
 import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
 
@@ -1004,6 +1005,76 @@ export class AgentService {
       ? `\n\n这次只做这几件：${picked.map((item) => item.title).join("、")}。`
       : "";
     return this.decideIdea(owner, id, "accept", `${idea.prompt}${scope}`);
+  }
+
+  /**
+   * 一条时间线（照 Muse 的 ActivityScreen：任务、审批、产物按时间合成一条流）。
+   * 以前这三样分散在动态页、审批页、文件页，想看「今天到底发生了什么」得跳三处。
+   */
+  async timeline(owner: string, options: { limit?: number; before?: string } = {}) {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const before = options.before ? Date.parse(options.before) : Number.POSITIVE_INFINITY;
+    const [tasks, approvals, artifacts] = await Promise.all([
+      this.db.list<AgentTask>(owner, "tasks"),
+      getApprovalService()?.list(owner, { status: "all", limit: 200 }) ?? Promise.resolve([]),
+      this.db.list<{ id: string; title?: string; kind?: string; createdAt?: string }>(
+        owner,
+        "agent-artifacts",
+      ),
+    ]);
+    const events: {
+      id: string;
+      at: string;
+      kind: "task" | "approval" | "artifact";
+      title: string;
+      detail?: string;
+      status?: string;
+      refId: string;
+    }[] = [];
+    for (const task of tasks) {
+      const at = task.updatedAt || task.createdAt;
+      if (!at || Date.parse(at) >= before) continue;
+      events.push({
+        id: `task:${task.id}:${at}`,
+        at,
+        kind: "task",
+        title: task.title,
+        detail: (task.result || task.error || task.lastStep?.title || "").slice(0, 120),
+        status: task.status,
+        refId: task.id,
+      });
+    }
+    for (const approval of approvals) {
+      const at = approval.decidedAt || approval.requestedAt;
+      if (!at || Date.parse(at) >= before) continue;
+      events.push({
+        id: `approval:${approval.id}`,
+        at,
+        kind: "approval",
+        title: approval.tool,
+        detail: approval.reason ?? "",
+        status: approval.status,
+        refId: approval.id,
+      });
+    }
+    for (const artifact of artifacts) {
+      const at = artifact.createdAt;
+      if (!at || Date.parse(at) >= before) continue;
+      events.push({
+        id: `artifact:${artifact.id}`,
+        at,
+        kind: "artifact",
+        title: artifact.title || "产物",
+        detail: artifact.kind ?? "",
+        refId: artifact.id,
+      });
+    }
+    events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const page = events.slice(0, limit);
+    return {
+      events: page,
+      nextBefore: events.length > limit ? page[page.length - 1]?.at : null,
+    };
   }
 
   /** 分页取灵感（照 Muse 的 IdeaCardsPaginationJson：feed 是分页的）。 */

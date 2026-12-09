@@ -451,10 +451,12 @@ export async function createApp(
     return { approval: outcome.approval, grant: outcome.grant, downgraded: outcome.downgraded };
   };
   const denyFor = async (owner: string, id: string, body: unknown) => {
-    const { reason } = z.object({ reason: z.string().trim().max(500).optional() }).parse(body);
+    const { reason, always } = z
+      .object({ reason: z.string().trim().max(500).optional(), always: z.boolean().optional() })
+      .parse(body);
     const approvals = getApprovalService();
     if (!approvals) approvalBackendOr503();
-    const approval: ApprovalRecord | null = await approvals.deny(owner, id, reason);
+    const approval: ApprovalRecord | null = await approvals.deny(owner, id, reason, always);
     if (!approval) throw new AppError("找不到这条待审批（或者它已经被处理过了）。", 404);
     recordApprovalDecision(owner, "approval_denied", approval);
     // 拒绝**不产生任何放行**：响应里只有审批本身，没有 grant 字段。

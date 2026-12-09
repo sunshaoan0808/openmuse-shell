@@ -100,7 +100,8 @@ export function createApprovalService(store: Store): ApprovalService {
       scope: effective,
       // `24h` 是 owner 名下任意线程放行，按契约（approvals.ts）恒不绑会话；
       // `once` / `session` 才继承批准时的那次会话。
-      threadId: effective === "24h" ? null : (pending.threadId ?? null),
+      // 24h / today / always 都是 owner 名下任意线程放行，不绑会话；once / session 才继承。
+      threadId: ["24h", "today", "always"].includes(effective) ? null : (pending.threadId ?? null),
       createdAt: at.toISOString(),
       expiresAt: grantExpiresAt(effective, at.getTime()),
       consumedAt: null,
@@ -228,8 +229,15 @@ export function createApprovalService(store: Store): ApprovalService {
       );
     },
 
-    list(owner, options) {
-      return store.listApprovals(owner, options);
+    async list(owner, options) {
+      const rows = await store.listApprovals(owner, options);
+      // 过期的待审批不该继续显示「等你处理」：读的时候直接标成 timed_out。
+      const now = Date.now();
+      return rows.map((row) =>
+        row.status === "pending" && isApprovalExpired(row, now)
+          ? { ...row, status: "timed_out" as const }
+          : row,
+      );
     },
 
     get(owner, id) {
@@ -267,7 +275,7 @@ export function createApprovalService(store: Store): ApprovalService {
       return (await store.take(owner, "grants", id)) !== null;
     },
 
-    async deny(owner, id, reason) {
+    async deny(owner, id, reason, always = false) {
       const at = new Date(runtime.now()).toISOString();
       // 条件同样带 status='pending'：已处理过的审批不会被改第二次。
       const denied = await store.compareAndSwap<ApprovalRecord>(
@@ -277,7 +285,23 @@ export function createApprovalService(store: Store): ApprovalService {
         { status: "pending" },
         { status: "denied", decidedAt: at, denyReason: reason ?? null },
       );
+      // 「永久拒绝」：把工具写进名单，之后同一工具直接拒，不再打扰。
+      if (denied && always)
+        await store.put(owner, "approval-blocks", {
+          id: denied.tool,
+          tool: denied.tool,
+          createdAt: at,
+        });
       return denied ? normalizeApproval(denied) : null;
+    },
+
+    async isBlocked({ owner, tool }: { owner: string; tool: string }) {
+      return Boolean(await store.get(owner, "approval-blocks", tool));
+    },
+
+    /** 解除永久拒绝（审批页用）。 */
+    async unblock(owner: string, tool: string) {
+      await store.remove(owner, "approval-blocks", tool);
     },
   };
 }

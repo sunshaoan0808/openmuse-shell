@@ -13,6 +13,8 @@
  * | `once` | **下一次**该工具的调用（同 owner + 同 thread） | 用掉即失效（消耗型，原子消耗） |
  * | `session` | 同一 `threadId` 内一直放行 | 线程换掉，或**服务重启**（按进程实例界定） |
  * | `24h` | 该 owner 名下任意线程放行 | `expiresAt = 授权时刻 + 24h` |
+ * | `today` | 该 owner 名下任意线程放行 | 到今天 24:00（Asia/Shanghai）为止 |
+ * | `always` | 该 owner 名下任意线程放行 | 不过期（只在用户主动撤销时才失效） |
  *
  * 「服务重启」靠 `instanceId` 界定：授权在创建时记下当时的进程实例号，
  * 判定时 instance 对不上（= 换了一次进程）就当它失效。instanceId 由接线处注入，
@@ -89,9 +91,9 @@ export function isApprovalAction(value: unknown): value is ApprovalAction {
 }
 
 /** 授权的时效档位（单子 §1 的三行，逐字对应）。 */
-export type GrantScope = "once" | "session" | "24h";
+export type GrantScope = "once" | "session" | "24h" | "today" | "always";
 
-export const GRANT_SCOPES: readonly GrantScope[] = ["once", "session", "24h"];
+export const GRANT_SCOPES: readonly GrantScope[] = ["once", "session", "24h", "today", "always"];
 
 /** `24h` 档的存活时长：授权时刻 + 24 小时。 */
 export const GRANT_24H_MS = 24 * 60 * 60 * 1000;
@@ -132,7 +134,7 @@ export interface GrantRecord {
   approvalId: string;
 }
 
-export type ApprovalStatus = "pending" | "approved" | "denied";
+export type ApprovalStatus = "pending" | "approved" | "denied" | "timed_out";
 
 /** 落库的一条审批（`records` 表，`kind='approvals'`）。 */
 export interface ApprovalRecord {
@@ -214,7 +216,17 @@ export function approvalRecordId(at: string): string {
 
 /** `expiresAt`：只有 `24h` 档有过期时刻，其余两档是 null（用掉 / 换实例 才失效）。 */
 export function grantExpiresAt(scope: GrantScope, createdAtMs: number): string | null {
-  return scope === "24h" ? new Date(createdAtMs + GRANT_24H_MS).toISOString() : null;
+  if (scope === "24h") return new Date(createdAtMs + GRANT_24H_MS).toISOString();
+  // 「今天内」按用户所在时区（UTC+8，无夏令时）算到今天 24:00。
+  if (scope === "today") {
+    const shifted = new Date(createdAtMs + 8 * 3600_000);
+    const endUtc =
+      Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + 1) -
+      8 * 3600_000;
+    return new Date(endUtc).toISOString();
+  }
+  // once / session / always：没有时间上的过期点（用掉 / 换实例 / 永不）
+  return null;
 }
 
 /** 待审批的默认等待期限（P2b §2.3）：1 小时没人答复即失效。 */
@@ -355,6 +367,11 @@ export interface ApprovalBackend {
     threadId: string | null;
     targets?: string[];
   }): Promise<string[]>;
+  /**
+   * 永久拒绝名单（Muse 的 DENY_ALWAYS）：这个工具被用户标过「别再问」。
+   * 咽喉据此直接拒，不再生成一条待审批。不实现 = 没有名单。
+   */
+  isBlocked?(query: { owner: string; tool: string }): Promise<boolean>;
 }
 
 /** 批准的结果（REST 层直接序列化返回）。 */
@@ -374,8 +391,18 @@ export interface ApprovalService extends ApprovalBackend {
   get(owner: string, id: string): Promise<ApprovalRecord | null>;
   /** 批准：写 grant + 审批置 approved；审批不存在 / 不是待决 → 返回 null。 */
   approve(owner: string, id: string, scope: GrantScope): Promise<ApproveResult | null>;
-  /** 拒绝：审批置 denied，**不产生任何放行**；审批不存在 / 不是待决 → 返回 null。 */
-  deny(owner: string, id: string, reason?: string): Promise<ApprovalRecord | null>;
+  /**
+   * 拒绝：审批置 denied，**不产生任何放行**；审批不存在 / 不是待决 → 返回 null。
+   * `always = true` 时把工具写进永久拒绝名单（Muse 的 DENY_ALWAYS）。
+   */
+  deny(
+    owner: string,
+    id: string,
+    reason?: string,
+    always?: boolean,
+  ): Promise<ApprovalRecord | null>;
+  /** 解除永久拒绝。 */
+  unblock(owner: string, tool: string): Promise<void>;
   /**
    * 批准，但把「为什么没成」分出来（P2b §2.3）：REST 要把 404（不存在/已处理）与
    * 410（已超时）分开回，用 `approve` 的 null 分不出来。

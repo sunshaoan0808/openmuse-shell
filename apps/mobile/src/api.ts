@@ -214,13 +214,30 @@ export class MuseApi {
   }
 
   /** 拒绝一条待审批：只置状态，**不产生任何放行**。 */
-  denyApproval(id: string, reason?: string) {
+  /** 时间线：任务 / 审批 / 产物合成的一条流（服务端合并，客户端只画）。 */
+  timeline(limit = 60, before?: string) {
+    const query = `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+    return this.request<{
+      events: {
+        id: string;
+        at: string;
+        kind: "task" | "approval" | "artifact";
+        title: string;
+        detail?: string;
+        status?: string;
+        refId: string;
+      }[];
+      nextBefore: string | null;
+    }>(`/timeline${query}`);
+  }
+
+  denyApproval(id: string, reason?: string, always = false) {
     const trimmed = (reason ?? "").trim();
     return this.request<unknown>(
       `/approvals/${encodeURIComponent(id)}/deny`,
-      trimmed ? { reason: trimmed } : {},
+      { ...(trimmed ? { reason: trimmed } : {}), ...(always ? { always: true } : {}) },
       "POST",
-      { idempotencyKey: denyIdempotencyKey(id) },
+      { idempotencyKey: denyIdempotencyKey(`${id}:${always ? "always" : "once"}`) },
     );
   }
 

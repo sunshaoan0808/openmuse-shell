@@ -93,13 +93,16 @@ test("approvalSummary：有理由用理由，没理由退回「<工具> 需要�
   assert.equal(approvalSummary(noReason), "browse_web 需要你确认后才能执行");
 });
 
-test("档位：只认三档，标签固定，顺序固定", () => {
-  assert.deepEqual([...APPROVAL_SCOPES], ["once", "session", "24h"]);
+test("档位：五档（照 Muse 的 once/session/today/always），标签固定，顺序固定", () => {
+  assert.deepEqual([...APPROVAL_SCOPES], ["once", "session", "today", "24h", "always"]);
   assert.equal(scopeLabel("once"), "只允许这一次");
   assert.equal(scopeLabel("session"), "本会话内");
+  assert.equal(scopeLabel("today"), "今天内");
   assert.equal(scopeLabel("24h"), "24 小时内");
+  assert.equal(scopeLabel("always"), "永久允许");
   assert.equal(isApprovalScope("once"), true);
-  assert.equal(isApprovalScope("always"), false);
+  assert.equal(isApprovalScope("always"), true);
+  assert.equal(isApprovalScope("forever"), false);
   assert.equal(isApprovalScope(""), false);
   assert.equal(isApprovalScope(undefined), false);
 });
@@ -107,7 +110,9 @@ test("档位：只认三档，标签固定，顺序固定", () => {
 test("approveBody：非法档位在本地就被拦下（返回 null，不发请求）", () => {
   assert.deepEqual(approveBody("once"), { scope: "once" });
   assert.deepEqual(approveBody("24h"), { scope: "24h" });
-  for (const bad of ["always", "ONCE", "", null, undefined, 1, {}]) {
+  assert.deepEqual(approveBody("today"), { scope: "today" });
+  assert.deepEqual(approveBody("always"), { scope: "always" });
+  for (const bad of ["forever", "ONCE", "", null, undefined, 1, {}]) {
     assert.equal(approveBody(bad), null);
   }
 });
