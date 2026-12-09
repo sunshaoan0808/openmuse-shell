@@ -66,6 +66,23 @@ jobs:
           pnpm exec tsc -p tsconfig.json --noEmit
           pnpm exec tsc -p apps/mobile/tsconfig.json --noEmit
 
+      # 版本号由流水号自动递增：每个包都能盖掉上一个（Android 只在 versionCode
+      # 变大时才认作升级），装完在系统设置里也能看出是第几次构建。
+      - name: Stamp version
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "apps/mobile/app.json";
+            const json = JSON.parse(fs.readFileSync(file, "utf8"));
+            json.expo.version = process.env.APP_VERSION;
+            json.expo.android.versionCode = Number(process.env.VERSION_CODE);
+            fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
+            console.log("stamped", json.expo.version, json.expo.android.versionCode);
+          '
+        env:
+          APP_VERSION: 0.2.${{ github.run_number }}
+          VERSION_CODE: ${{ github.run_number }}
+
       - name: Expo prebuild (android)
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --clean --no-install
