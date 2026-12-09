@@ -1,5 +1,6 @@
 import { CopilotKitProvider } from "@copilotkit/react-native/headless";
 import { BlurView } from "expo-blur";
+import * as FileSystem from "expo-file-system/legacy";
 import { StatusBar } from "expo-status-bar";
 import {
   Bell,
@@ -13,11 +14,12 @@ import {
   SquareCheck,
   X,
 } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   AppState,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -380,6 +382,81 @@ function WorkspaceShell({
   const { workspace, section, navigate, open } = useWorkspace();
   const { data } = useAgentWorkspace();
   const { chatTrouble, runPhase } = useAgentPhase();
+  // 水豚改成可拖动的浮标：位置存在本地文件里，下次启动还在老地方。
+  // 不跟顶栏抢宽度，也不挡正文——用户自己挪到顺眼的地方。
+  const { width: winW, height: winH } = useWindowDimensions();
+  const [mascotPos, setMascotPos] = useState<{ x: number; y: number } | null>(null);
+  const dragPos = useRef(new Animated.ValueXY({ x: Math.max(2, winW - 58), y: 96 })).current;
+  const dragBase = useRef({ x: Math.max(2, winW - 58), y: 96 });
+  const mascotPosRef = useRef({ x: Math.max(2, winW - 58), y: 96 });
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const file = `${FileSystem.documentDirectory}mascot-pos.json`;
+        const info = await FileSystem.getInfoAsync(file);
+        if (!alive || !info.exists) return;
+        const raw = await FileSystem.readAsStringAsync(file);
+        const saved = JSON.parse(raw) as { x?: number; y?: number };
+        if (typeof saved.x === "number" && typeof saved.y === "number") {
+          const at = { x: saved.x, y: saved.y };
+          mascotPosRef.current = at;
+          dragBase.current = at;
+          dragPos.setValue(at);
+          setMascotPos(at);
+        }
+      } catch {
+        // 读不到就用默认位置，不影响启动
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [dragPos]);
+  const mascotBounds = useCallback(
+    (x: number, y: number) => ({
+      x: Math.min(Math.max(2, x), Math.max(2, winW - 58)),
+      y: Math.min(Math.max(2, y), Math.max(2, winH - 150)),
+    }),
+    [winW, winH],
+  );
+  const mascotPan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+        onPanResponderGrant: () => {
+          // 第一次拖动前还没有位置：以当前渲染位置为准
+          if (!mascotPos) {
+            const at = { x: winW - 58, y: 90 };
+            mascotPosRef.current = at;
+            dragBase.current = at;
+            setMascotPos(at);
+          }
+        },
+        onPanResponderMove: (_, g) => {
+          const next = mascotBounds(dragBase.current.x + g.dx, dragBase.current.y + g.dy);
+          mascotPosRef.current = next;
+          dragPos.setValue(next);
+        },
+        onPanResponderRelease: () => {
+          const at = mascotPosRef.current;
+          dragBase.current = at;
+          setMascotPos(at);
+          void (async () => {
+            try {
+              await FileSystem.writeAsStringAsync(
+                `${FileSystem.documentDirectory}mascot-pos.json`,
+                JSON.stringify(at),
+              );
+            } catch {
+              // 存不下就只在本次生效
+            }
+          })();
+        },
+      }),
+    [dragPos, mascotBounds, mascotPos, winW],
+  );
   // 顶栏要覆盖状态栏那条区域（否则会露出一条"窄白带"），所以需要顶部安全区高度
   const insets = useSafeAreaInsets();
   const {
@@ -401,7 +478,6 @@ function WorkspaceShell({
   // 服务端按插入序返回任务；直接 find 会永远命中最早那条（顶栏停在旧任务上）。
   // pickActiveTask 负责排序与「太老的『需要人』不算数」，见 active-task.ts。
   const activeTask = pickActiveTask(data?.tasks ?? [], { threadId: selection.id });
-  const agentName = data?.identity.name || "OpenMuse";
   // 本会话此刻在干什么（服务端每次工具调用都会更新）；没有就退回任务状态
   const live = data?.live?.find((activity) => activity.threadId === selection.id);
   // 顶栏是「现在在做什么」，不是地址栏：长 URL 会把一行状态撑成蓝色链接。
@@ -680,62 +756,57 @@ function WorkspaceShell({
             elevation:30（Android 上 zIndex 常不生效，必须配 elevation 才真正抬层）：
             正文滚动时会上移，层级不够就会被正文盖住（用户反馈「不是最前端/滑动被盖住」）；
             pointerEvents=box-none → 抬层但不挡底下的操作。 */}
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: 0,
-              // 抬到内容与顶栏之上：正文在滚动时会上移，不抬层就会被正文盖住（用户反馈"不是在最前端/滑动会隐藏"）。
-              // Android 上 zIndex 常不生效，必须同时给 elevation。
-              zIndex: 30,
-              elevation: 30,
-              paddingTop: insets.top + (desktop ? 12 : 2),
-              alignItems: "center",
-            }}
-          >
-            <View style={{ alignItems: "center", gap: 1 }}>
+          <View pointerEvents="box-none" style={FILL}>
+            <Animated.View
+              {...mascotPan.panHandlers}
+              style={{
+                position: "absolute",
+                zIndex: 30,
+                elevation: 30,
+                transform: [{ translateX: dragPos.x }, { translateY: dragPos.y }],
+              }}
+            >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="打开状态与审批"
+                accessibilityLabel="打开状态与审批（可拖动）"
                 onPress={() => setAvatarOpen(true)}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  maxWidth: "70%",
-                  opacity: pressed ? 0.65 : 1,
-                })}
+                style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
               >
+                {/* 竖排：水豚在上，任务进度在下（用户要求） */}
                 <View
                   style={{
-                    flexDirection: "row",
                     alignItems: "center",
-                    gap: 8,
-                    maxWidth: "100%",
-                    paddingHorizontal: busy ? 10 : 0,
-                    paddingVertical: busy ? 5 : 0,
-                    borderRadius: 18,
+                    gap: 3,
+                    paddingHorizontal: 6,
+                    paddingVertical: 5,
+                    borderRadius: 16,
                     backgroundColor: busy ? colors.card : "transparent",
+                    shadowColor: "#000",
+                    shadowOpacity: busy ? 0.08 : 0,
+                    shadowRadius: 10,
+                    shadowOffset: { width: 0, height: 3 },
+                    elevation: busy ? 6 : 0,
                   }}
                 >
-                  <Mascot size={24} variant={data?.identity.avatar} />
-                  {/*
-                    照 Muse 的 HatchStatusPill：头像常驻，状态文字只在「忙」时出现。
-                    空闲不显示任何文字；忙时单行 + 省略号 + 封顶宽度，
-                    浮层高度不随文案换行变化，不会压住下面第一条消息。
-                  */}
+                  <Mascot size={30} variant={data?.identity.avatar} />
                   {busy && (
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={2}
                       ellipsizeMode="tail"
-                      style={{ flexShrink: 1, maxWidth: 190, fontSize: 12, color: colors.muted }}
+                      style={{
+                        maxWidth: 132,
+                        fontSize: 11,
+                        lineHeight: 14,
+                        textAlign: "center",
+                        color: colors.muted,
+                      }}
                     >
                       {status}
                     </Text>
                   )}
                 </View>
               </Pressable>
-            </View>
+            </Animated.View>
           </View>
         </View>
         {!!toast && (

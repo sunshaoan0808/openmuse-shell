@@ -2027,18 +2027,27 @@ export function ChatScreen({
         />
       </View>
       {awayFromLatest && (
-        <Button
-          small
-          icon={ArrowDown}
-          style={{ alignSelf: "center", marginBottom: 10 }}
+        // 只要字 + 箭头，不要那条白底：它像一段横条压在正文上
+        <Pressable
           onPress={() => {
             followLatest.current = true;
             setAwayFromLatest(false);
             list.current?.scrollToEnd({ animated: true });
           }}
+          style={({ pressed }) => ({
+            alignSelf: "center",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            marginBottom: 8,
+            paddingVertical: 4,
+            paddingHorizontal: 6,
+            opacity: pressed ? 0.6 : 1,
+          })}
         >
-          最新消息
-        </Button>
+          <ArrowDown size={13} color={colors.muted} />
+          <Text style={{ fontSize: 12, color: colors.muted }}>最新消息</Text>
+        </Pressable>
       )}
       {actionsFor && (
         <MessageActionsModal
