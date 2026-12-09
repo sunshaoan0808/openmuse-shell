@@ -691,8 +691,6 @@ export function ChatScreen({
   const [focused, setFocused] = useState(false);
   const [inputHeight, setInputHeight] = useState(44);
   const [busy, setBusy] = useState(false);
-  const [runStart, setRunStart] = useState<number | undefined>(undefined);
-  const [runEnd, setRunEnd] = useState<number | undefined>(undefined);
   const [error, setError] = useState("");
   const { data: agentData } = useAgentWorkspace();
   const { setChatTrouble, setRunPhase } = useAgentPhase();
@@ -760,6 +758,9 @@ export function ChatScreen({
   }, [queue]);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  // 输入区（含「最新消息」）改成浮在正文之上：这里记它的实测高度，
+  // 列表据此留出底部内边距 —— 否则最后一条消息会被压在输入框下面。
+  const [composerHeight, setComposerHeight] = useState(140);
   const runLock = useRef(false);
   // 本轮开始时间：服务端记录可能落后一格，靠它区分「上一轮的旧终态」和「本轮的终态」。
   const runStartedAt = useRef(0);
@@ -788,18 +789,6 @@ export function ChatScreen({
    * 同时用"服务端已存到哪些消息"给本地待发队列清账（ACK）。
    */
   const [lastTurn, setLastTurn] = useState<{ status: string; error?: string } | null>(null);
-  // 本次跑动的用时：转成"在跑"记起点、转回空闲记终点（卡片只显示当前这次，所以不必持久化）
-  const runClock = useRef(false);
-  useEffect(() => {
-    const running = busy || agent.isRunning;
-    if (running && !runClock.current) {
-      setRunStart(Date.now());
-      setRunEnd(undefined);
-    } else if (!running && runClock.current) {
-      setRunEnd(Date.now());
-    }
-    runClock.current = running;
-  }, [busy, agent.isRunning]);
   // 顶栏状态行跟着聊天的真实状态走：出错/被中断时，顶栏不许再说"正在搜索网页…"
   // （顶栏读的是服务端的实时活动；客户端把流断了它并不知道 —— 真机上撞到过）
   useEffect(() => {
@@ -1981,7 +1970,7 @@ export function ChatScreen({
             // 顶栏现在是**绝对定位的覆盖层**（不再在布局里占位）→ 这里必须自己让出顶栏高度：
             // 静止时第一条消息落在顶栏下沿、不被遮；滚动时这段 padding 随内容滚走，正文顶到屏幕最上（Muse 的 contentInsetPx 做法）。
             paddingTop: getChromeHeight() + 10,
-            paddingBottom: 20,
+            paddingBottom: composerHeight + 12,
             flexGrow: 1,
           }}
           onScrollBeginDrag={beginUserScroll}
@@ -2039,466 +2028,478 @@ export function ChatScreen({
           windowSize={9}
         />
       </View>
-      {awayFromLatest && (
-        // 只要字 + 箭头，不要那条白底：它像一段横条压在正文上
-        <Pressable
-          onPress={() => {
-            followLatest.current = true;
-            setAwayFromLatest(false);
-            list.current?.scrollToEnd({ animated: true });
-          }}
-          style={({ pressed }) => ({
-            alignSelf: "center",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 5,
-            marginBottom: 8,
-            paddingVertical: 4,
-            paddingHorizontal: 6,
-            opacity: pressed ? 0.6 : 1,
-          })}
-        >
-          <ArrowDown size={13} color={colors.muted} />
-          <Text style={{ fontSize: 12, color: colors.muted }}>最新消息</Text>
-        </Pressable>
-      )}
-      {actionsFor && (
-        <MessageActionsModal
-          target={actionsFor}
-          onClose={() => setActionsFor(null)}
-          onCopy={copyMessageText}
-          onResend={(text) => {
-            setActionsFor(null);
-            enqueue(text);
-          }}
-          onShare={(text) => {
-            setActionsFor(null);
-            shareMessageText(text);
-          }}
-          onReact={openReactionPicker}
-          onUnsend={(id) => {
-            setActionsFor(null);
-            Alert.alert("撤回这条消息？", "撤回后这条会话里就看不到它了。", [
-              { text: "取消", style: "cancel" },
-              { text: "撤回", style: "destructive", onPress: () => void unsendMessage(id) },
-            ]);
-          }}
-        />
-      )}
-      {pickerFor && (
-        <ReactionPickerModal
-          emojis={reactionOrder.length ? reactionOrder : REACTION_FALLBACK}
-          onPick={(emoji) => {
-            const id = pickerFor;
-            setPickerFor(null);
-            void toggleReaction(id, emoji);
-          }}
-          onClose={() => setPickerFor(null)}
-        />
-      )}
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ErrorNotice error={saveError} />
-        <ErrorNotice error={attachError} />
-        {!!saveError && (
-          <Button
-            small
-            disabled={busy}
+      {/* 输入区浮在正文之上（Muse 的 composer 也是浮层）：
+          之前它是布局里的一行，底部那条白底把正文硬切了一刀，看着像多出一条栏。 */}
+      <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+        {awayFromLatest && (
+          // 只要字 + 箭头，不要那条白底：它像一段横条压在正文上
+          <Pressable
             onPress={() => {
-              void saveHistory().catch((e) => setSaveError(String(e)));
+              followLatest.current = true;
+              setAwayFromLatest(false);
+              list.current?.scrollToEnd({ animated: true });
             }}
+            style={({ pressed }) => ({
+              alignSelf: "center",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              marginBottom: 8,
+              paddingVertical: 4,
+              paddingHorizontal: 6,
+              opacity: pressed ? 0.6 : 1,
+            })}
           >
-            重试保存对话
-          </Button>
+            <ArrowDown size={13} color={colors.muted} />
+            <Text style={{ fontSize: 12, color: colors.muted }}>最新消息</Text>
+          </Pressable>
         )}
-        {/* 正在发的那条也留在这里（否则消息会闪一下消失），但**不再挂横幅文案**：
+        {actionsFor && (
+          <MessageActionsModal
+            target={actionsFor}
+            onClose={() => setActionsFor(null)}
+            onCopy={copyMessageText}
+            onResend={(text) => {
+              setActionsFor(null);
+              enqueue(text);
+            }}
+            onShare={(text) => {
+              setActionsFor(null);
+              shareMessageText(text);
+            }}
+            onReact={openReactionPicker}
+            onUnsend={(id) => {
+              setActionsFor(null);
+              Alert.alert("撤回这条消息？", "撤回后这条会话里就看不到它了。", [
+                { text: "取消", style: "cancel" },
+                { text: "撤回", style: "destructive", onPress: () => void unsendMessage(id) },
+              ]);
+            }}
+          />
+        )}
+        {pickerFor && (
+          <ReactionPickerModal
+            emojis={reactionOrder.length ? reactionOrder : REACTION_FALLBACK}
+            onPick={(emoji) => {
+              const id = pickerFor;
+              setPickerFor(null);
+              void toggleReaction(id, emoji);
+            }}
+            onClose={() => setPickerFor(null)}
+          />
+        )}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+        >
+          <ErrorNotice error={saveError} />
+          <ErrorNotice error={attachError} />
+          {!!saveError && (
+            <Button
+              small
+              disabled={busy}
+              onPress={() => {
+                void saveHistory().catch((e) => setSaveError(String(e)));
+              }}
+            >
+              重试保存对话
+            </Button>
+          )}
+          {/* 正在发的那条也留在这里（否则消息会闪一下消失），但**不再挂横幅文案**：
             每次发消息都弹「接下来 · 发送前请保持应用在前台」，看着像出了故障。
             只有真的有消息排在后面时才提示「排队中」。 */}
-        {/* 排队、重试、发送中都是我们和服务器之间的事，不摆给用户。
+          {/* 排队、重试、发送中都是我们和服务器之间的事，不摆给用户。
             真正需要人知道的只有一种：**发不出去**（重试用尽或链路断了）。
             这一轮在服务端本来就是持久化执行，回复会落库，App 回来按游标补拉即可。 */}
-        {outbox.pending.some((message) => !message.sending && (message.nextAt ?? 0) === 0) && (
-          <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
-            <Text style={s.small}>有消息没发出去，会自动重试</Text>
-          </View>
-        )}
-        {picking && (
-          <RiseIn style={{ marginBottom: 12 }}>
-            <Card style={{ padding: 15 }}>
-              <Text style={s.heading}>添加文档</Text>
-              <ScrollView style={{ maxHeight: 230 }} keyboardShouldPersistTaps="handled">
-                {w.files.length ? (
-                  w.files.map((f) => (
-                    <CheckRow
-                      key={f.id}
-                      checked={attachments.includes(f.id)}
-                      label={f.name}
-                      onPress={() => toggleAttachment(f.id)}
-                    />
-                  ))
-                ) : (
-                  <Text style={s.muted}>在「文件」里导入 PDF，即可在对话中使用。</Text>
-                )}
-              </ScrollView>
-              <Button
-                small
-                onPress={() => setPicking(false)}
-                style={{ alignSelf: "flex-end", marginTop: 8 }}
-              >
-                完成
-              </Button>
-            </Card>
-          </RiseIn>
-        )}
-        {imageMenu && (
-          <RiseIn style={{ marginBottom: 12 }}>
-            <Card style={{ padding: 15, gap: 10 }}>
-              <Text style={s.heading}>添加图片或文件</Text>
-              <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
-                <Button
-                  small
-                  icon={Camera}
-                  disabled={!!imageBusy}
-                  busy={imageBusy === "camera"}
-                  onPress={() => void attachImage("camera")}
-                >
-                  拍照
-                </Button>
-                <Button
-                  small
-                  icon={ImagePlus}
-                  disabled={!!imageBusy}
-                  busy={imageBusy === "library"}
-                  onPress={() => void attachImage("library")}
-                >
-                  从相册选择
-                </Button>
-                <Button
-                  small
-                  icon={FileText}
-                  disabled={!!imageBusy}
-                  busy={imageBusy === "file"}
-                  onPress={() => void pickDocument()}
-                >
-                  选择文件…
-                </Button>
-              </View>
-              <Text style={s.small}>
-                图片会存进你的工作区并交给智能体识别；文档/音频等文件同样进工作区，需要时它会去读。
-              </Text>
-            </Card>
-          </RiseIn>
-        )}
-        {(!!speech.status || micCancelArmed) && (
-          <RiseIn style={[s.row, { gap: 8, paddingHorizontal: 14, paddingBottom: 8 }]}>
-            {speech.listening && <DictationWaveform levels={speech.levels} />}
-            <Text style={[s.small, { flex: 1 }]}>
-              {micCancelArmed ? "松开手指即取消这次语音输入" : speech.status}
-            </Text>
-            {speech.listening && (
-              <Button small onPress={toggleSpeech}>
-                停止
-              </Button>
-            )}
-          </RiseIn>
-        )}
-        {/* 草稿里粘了链接就先给张卡：Muse 的输入区也是这样（HatchLinkPreviewKt） */}
-        <ComposerLinkPreview api={api} draft={draft} />
-        {outbox.paused && (
-          <View
-            style={[
-              s.row,
-              {
-                gap: 8,
-                marginHorizontal: 12,
-                marginBottom: 6,
-                paddingHorizontal: 12,
-                paddingVertical: 9,
-                borderRadius: 14,
-                backgroundColor: "#FFF6E5",
-              },
-            ]}
-          >
-            <Pause size={14} color="#8A6D3B" />
-            <Text style={{ flex: 1, fontSize: 12, color: "#8A6D3B" }}>
-              已暂停：新消息会排队，不会发出去
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="继续发送"
-              hitSlop={8}
-              onPress={() => {
-                queue.resume();
-                flush();
-              }}
-            >
-              <Text style={{ fontSize: 12, color: colors.blueDark }}>继续</Text>
-            </Pressable>
-          </View>
-        )}
-        {uploads.length > 0 && (
-          <View
-            style={[s.row, { gap: 6, flexWrap: "wrap", paddingHorizontal: 12, paddingBottom: 6 }]}
-          >
-            {uploads.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  item.status === "failed" ? `重新上传 ${item.name}` : `${item.name} 正在上传`
-                }
-                accessibilityState={{ busy: item.status === "uploading" }}
-                disabled={item.status === "uploading"}
-                onPress={() => void runUpload(item)}
-                style={[
-                  s.row,
-                  {
-                    gap: 6,
-                    borderRadius: 16,
-                    paddingHorizontal: 11,
-                    paddingVertical: 7,
-                    backgroundColor: item.status === "failed" ? "#FDECEC" : colors.sky,
-                  },
-                ]}
-              >
-                {item.status === "uploading" ? (
-                  <ActivityIndicator size="small" color={colors.blueDark} />
-                ) : (
-                  <RotateCcw size={13} color={colors.danger} />
-                )}
-                <Text numberOfLines={1} style={{ maxWidth: 150, fontSize: 12, color: colors.text }}>
-                  {item.name}
-                </Text>
-                {/* Muse 的原话：`上传失败。轻触即可重试` / `%1$s正在上传…` */}
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: item.status === "failed" ? colors.danger : colors.muted,
-                  }}
-                >
-                  {item.status === "uploading" ? "正在上传…" : "上传失败，轻触即可重试"}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-        <View
-          style={{
-            backgroundColor: "#FFF",
-            borderRadius: 32,
-            borderWidth: 1,
-            borderColor: focused ? "#C7E4F9" : "#EEF0F2",
-            padding: 8,
-            shadowColor: "#18384B",
-            shadowOpacity: focused ? 0.1 : 0.06,
-            shadowRadius: 20,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 4,
-          }}
-        >
-          {attachments.length > 0 && (
-            <View style={[s.row, { gap: 6, flexWrap: "wrap", padding: 9 }]}>
-              {w.files
-                .filter((f) => attachments.includes(f.id))
-                .map((f) => (
-                  <Pressable
-                    key={f.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove attachment: ${f.name}`}
-                    onPress={() => setAttachments((ids) => ids.filter((id) => id !== f.id))}
-                    style={[
-                      s.row,
-                      {
-                        gap: 7,
-                        maxWidth: "100%",
-                        backgroundColor: colors.sky,
-                        borderRadius: 16,
-                        paddingHorizontal: 11,
-                        paddingVertical: 8,
-                      },
-                    ]}
-                  >
-                    <FileText size={14} color={colors.blueDark} />
-                    <Text
-                      numberOfLines={1}
-                      style={{ flexShrink: 1, fontSize: 12, color: colors.text }}
-                    >
-                      {f.name}
-                    </Text>
-                    <X size={13} color={colors.muted} />
-                  </Pressable>
-                ))}
+          {outbox.pending.some((message) => !message.sending && (message.nextAt ?? 0) === 0) && (
+            <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
+              <Text style={s.small}>有消息没发出去，会自动重试</Text>
             </View>
           )}
-          {!!draftCounter && (
-            <Text
-              style={[s.small, { textAlign: "right", paddingHorizontal: 14, paddingBottom: 4 }]}
-            >
-              {draftCounter}
-            </Text>
+          {picking && (
+            <RiseIn style={{ marginBottom: 12 }}>
+              <Card style={{ padding: 15 }}>
+                <Text style={s.heading}>添加文档</Text>
+                <ScrollView style={{ maxHeight: 230 }} keyboardShouldPersistTaps="handled">
+                  {w.files.length ? (
+                    w.files.map((f) => (
+                      <CheckRow
+                        key={f.id}
+                        checked={attachments.includes(f.id)}
+                        label={f.name}
+                        onPress={() => toggleAttachment(f.id)}
+                      />
+                    ))
+                  ) : (
+                    <Text style={s.muted}>在「文件」里导入 PDF，即可在对话中使用。</Text>
+                  )}
+                </ScrollView>
+                <Button
+                  small
+                  onPress={() => setPicking(false)}
+                  style={{ alignSelf: "flex-end", marginTop: 8 }}
+                >
+                  完成
+                </Button>
+              </Card>
+            </RiseIn>
           )}
-          <View style={[s.row, { gap: 7, alignItems: "flex-end" }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="附加文档"
-              accessibilityState={{ expanded: picking }}
-              onPress={() => setPicking(!picking)}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 24,
-                backgroundColor: picking || pressed ? colors.sky : "transparent",
-              })}
-            >
-              <Text style={{ color: colors.text, fontSize: 29, fontWeight: "300", lineHeight: 32 }}>
-                +
+          {imageMenu && (
+            <RiseIn style={{ marginBottom: 12 }}>
+              <Card style={{ padding: 15, gap: 10 }}>
+                <Text style={s.heading}>添加图片或文件</Text>
+                <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                  <Button
+                    small
+                    icon={Camera}
+                    disabled={!!imageBusy}
+                    busy={imageBusy === "camera"}
+                    onPress={() => void attachImage("camera")}
+                  >
+                    拍照
+                  </Button>
+                  <Button
+                    small
+                    icon={ImagePlus}
+                    disabled={!!imageBusy}
+                    busy={imageBusy === "library"}
+                    onPress={() => void attachImage("library")}
+                  >
+                    从相册选择
+                  </Button>
+                  <Button
+                    small
+                    icon={FileText}
+                    disabled={!!imageBusy}
+                    busy={imageBusy === "file"}
+                    onPress={() => void pickDocument()}
+                  >
+                    选择文件…
+                  </Button>
+                </View>
+                <Text style={s.small}>
+                  图片会存进你的工作区并交给智能体识别；文档/音频等文件同样进工作区，需要时它会去读。
+                </Text>
+              </Card>
+            </RiseIn>
+          )}
+          {(!!speech.status || micCancelArmed) && (
+            <RiseIn style={[s.row, { gap: 8, paddingHorizontal: 14, paddingBottom: 8 }]}>
+              {speech.listening && <DictationWaveform levels={speech.levels} />}
+              <Text style={[s.small, { flex: 1 }]}>
+                {micCancelArmed ? "松开手指即取消这次语音输入" : speech.status}
               </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="添加图片"
-              accessibilityState={{ expanded: imageMenu, disabled: !!imageBusy }}
-              disabled={!!imageBusy}
-              onPress={() => {
-                setImageMenu(!imageMenu);
-                setPicking(false);
-              }}
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 24,
-                backgroundColor: imageMenu || pressed ? colors.sky : "transparent",
-                opacity: imageBusy ? 0.5 : 1,
-              })}
-            >
-              <ImagePlus size={21} strokeWidth={1.7} color={colors.text} />
-            </Pressable>
-            <TextInput
-              accessibilityLabel="输入消息"
-              value={draft}
-              onChangeText={setDraft}
-              maxLength={MAX_MESSAGE_CHARS}
-              onContentSizeChange={(event) =>
-                setInputHeight(Math.max(44, Math.min(140, event.nativeEvent.contentSize.height)))
-              }
-              placeholder={
-                !isReady
-                  ? "Connecting…"
-                  : !loaded
-                    ? historyError
-                      ? "会话不可用"
-                      : "正在加载会话…"
-                    : "发消息…"
-              }
-              placeholderTextColor="#949B9F"
-              selectionColor={colors.blueDark}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              style={{
-                flex: 1,
-                color: colors.text,
-                height: inputHeight,
-                minHeight: 44,
-                maxHeight: 140,
-                fontSize: 17,
-                lineHeight: 24,
-                paddingHorizontal: 2,
-                paddingTop: 10,
-                paddingBottom: 10,
-                ...noFocusRing,
-              }}
-              multiline
-              editable
-              onKeyPress={
-                Platform.OS === "web"
-                  ? (event) => {
-                      if (
-                        event.nativeEvent.key === "Enter" &&
-                        !("shiftKey" in event.nativeEvent && event.nativeEvent.shiftKey)
-                      ) {
-                        event.preventDefault();
-                        send();
-                      }
-                    }
-                  : undefined
-              }
-            />
-            <AnimatedPressable
-              accessibilityRole="button"
-              accessibilityLabel={speech.listening ? "停止语音输入" : "语音输入"}
-              accessibilityState={{ selected: speech.listening, disabled: !loaded || !isReady }}
-              disabled={!loaded || !isReady}
-              onPressIn={micPress.onPressIn}
-              onPressOut={micPress.onPressOut}
-              onTouchStart={(event) => {
-                micStartY.current = event.nativeEvent.pageY;
-                setMicCancelArmed(false);
-              }}
-              onTouchMove={(event) => {
-                if (!speech.listening) return;
-                const armed = shouldCancelDictation(micStartY.current, event.nativeEvent.pageY);
-                if (armed !== micCancelArmed) setMicCancelArmed(armed);
-              }}
-              onPress={() => {
-                // 滑过取消线再松手 = 取消（说错了能撤，不必先提交半句再删除）
-                if (micCancelArmed) {
-                  setMicCancelArmed(false);
-                  hapticWarn();
-                  speech.cancel();
-                  return;
-                }
-                toggleSpeech();
-              }}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 24,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: speech.listening ? colors.danger : "transparent",
-                opacity: !loaded || !isReady ? 0.4 : 1,
-                transform: [{ scale: micPress.scale }],
-              }}
-            >
-              {speech.listening && <MicPulse level={speech.level} />}
-              <Mic size={21} strokeWidth={1.8} color={speech.listening ? "#FFF" : colors.text} />
-            </AnimatedPressable>
-            <AnimatedPressable
-              accessibilityRole="button"
-              accessibilityLabel={replying ? "停止回复" : uploading ? "正在上传附件" : "发送消息"}
-              accessibilityState={{ busy: uploading }}
-              disabled={!replying && (uploading || !draft.trim() || !loaded || !isReady)}
-              onPressIn={sendPress.onPressIn}
-              onPressOut={sendPress.onPressOut}
-              onPress={replying ? () => setPauseConfirm(true) : guard("send", send)}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 24,
-                backgroundColor: replying || draft.trim() ? colors.blue : "#F3F5F6",
-                alignItems: "center",
-                justifyContent: "center",
-                transform: [{ scale: sendPress.scale }],
-              }}
-            >
-              {replying ? (
-                <Square size={18} fill={colors.text} strokeWidth={0} />
-              ) : uploading ? (
-                <ActivityIndicator size="small" color={colors.text} />
-              ) : (
-                <ArrowUp
-                  size={25}
-                  strokeWidth={1.8}
-                  color={draft.trim() ? colors.text : "#9CB5C5"}
-                />
+              {speech.listening && (
+                <Button small onPress={toggleSpeech}>
+                  停止
+                </Button>
               )}
-            </AnimatedPressable>
+            </RiseIn>
+          )}
+          {/* 草稿里粘了链接就先给张卡：Muse 的输入区也是这样（HatchLinkPreviewKt） */}
+          <ComposerLinkPreview api={api} draft={draft} />
+          {outbox.paused && (
+            <View
+              style={[
+                s.row,
+                {
+                  gap: 8,
+                  marginHorizontal: 12,
+                  marginBottom: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  borderRadius: 14,
+                  backgroundColor: "#FFF6E5",
+                },
+              ]}
+            >
+              <Pause size={14} color="#8A6D3B" />
+              <Text style={{ flex: 1, fontSize: 12, color: "#8A6D3B" }}>
+                已暂停：新消息会排队，不会发出去
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="继续发送"
+                hitSlop={8}
+                onPress={() => {
+                  queue.resume();
+                  flush();
+                }}
+              >
+                <Text style={{ fontSize: 12, color: colors.blueDark }}>继续</Text>
+              </Pressable>
+            </View>
+          )}
+          {uploads.length > 0 && (
+            <View
+              style={[s.row, { gap: 6, flexWrap: "wrap", paddingHorizontal: 12, paddingBottom: 6 }]}
+            >
+              {uploads.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    item.status === "failed" ? `重新上传 ${item.name}` : `${item.name} 正在上传`
+                  }
+                  accessibilityState={{ busy: item.status === "uploading" }}
+                  disabled={item.status === "uploading"}
+                  onPress={() => void runUpload(item)}
+                  style={[
+                    s.row,
+                    {
+                      gap: 6,
+                      borderRadius: 16,
+                      paddingHorizontal: 11,
+                      paddingVertical: 7,
+                      backgroundColor: item.status === "failed" ? "#FDECEC" : colors.sky,
+                    },
+                  ]}
+                >
+                  {item.status === "uploading" ? (
+                    <ActivityIndicator size="small" color={colors.blueDark} />
+                  ) : (
+                    <RotateCcw size={13} color={colors.danger} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={{ maxWidth: 150, fontSize: 12, color: colors.text }}
+                  >
+                    {item.name}
+                  </Text>
+                  {/* Muse 的原话：`上传失败。轻触即可重试` / `%1$s正在上传…` */}
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color: item.status === "failed" ? colors.danger : colors.muted,
+                    }}
+                  >
+                    {item.status === "uploading" ? "正在上传…" : "上传失败，轻触即可重试"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          <View
+            style={{
+              backgroundColor: "#FFF",
+              borderRadius: 32,
+              borderWidth: 1,
+              borderColor: focused ? "#C7E4F9" : "#EEF0F2",
+              padding: 8,
+              shadowColor: "#18384B",
+              shadowOpacity: focused ? 0.1 : 0.06,
+              shadowRadius: 20,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 4,
+            }}
+          >
+            {attachments.length > 0 && (
+              <View style={[s.row, { gap: 6, flexWrap: "wrap", padding: 9 }]}>
+                {w.files
+                  .filter((f) => attachments.includes(f.id))
+                  .map((f) => (
+                    <Pressable
+                      key={f.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove attachment: ${f.name}`}
+                      onPress={() => setAttachments((ids) => ids.filter((id) => id !== f.id))}
+                      style={[
+                        s.row,
+                        {
+                          gap: 7,
+                          maxWidth: "100%",
+                          backgroundColor: colors.sky,
+                          borderRadius: 16,
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                        },
+                      ]}
+                    >
+                      <FileText size={14} color={colors.blueDark} />
+                      <Text
+                        numberOfLines={1}
+                        style={{ flexShrink: 1, fontSize: 12, color: colors.text }}
+                      >
+                        {f.name}
+                      </Text>
+                      <X size={13} color={colors.muted} />
+                    </Pressable>
+                  ))}
+              </View>
+            )}
+            {!!draftCounter && (
+              <Text
+                style={[s.small, { textAlign: "right", paddingHorizontal: 14, paddingBottom: 4 }]}
+              >
+                {draftCounter}
+              </Text>
+            )}
+            <View style={[s.row, { gap: 7, alignItems: "flex-end" }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="附加文档"
+                accessibilityState={{ expanded: picking }}
+                onPress={() => setPicking(!picking)}
+                style={({ pressed }) => ({
+                  width: 44,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 24,
+                  backgroundColor: picking || pressed ? colors.sky : "transparent",
+                })}
+              >
+                <Text
+                  style={{ color: colors.text, fontSize: 29, fontWeight: "300", lineHeight: 32 }}
+                >
+                  +
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="添加图片"
+                accessibilityState={{ expanded: imageMenu, disabled: !!imageBusy }}
+                disabled={!!imageBusy}
+                onPress={() => {
+                  setImageMenu(!imageMenu);
+                  setPicking(false);
+                }}
+                style={({ pressed }) => ({
+                  width: 44,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 24,
+                  backgroundColor: imageMenu || pressed ? colors.sky : "transparent",
+                  opacity: imageBusy ? 0.5 : 1,
+                })}
+              >
+                <ImagePlus size={21} strokeWidth={1.7} color={colors.text} />
+              </Pressable>
+              <TextInput
+                accessibilityLabel="输入消息"
+                value={draft}
+                onChangeText={setDraft}
+                maxLength={MAX_MESSAGE_CHARS}
+                onContentSizeChange={(event) =>
+                  setInputHeight(Math.max(44, Math.min(140, event.nativeEvent.contentSize.height)))
+                }
+                placeholder={
+                  !isReady
+                    ? "Connecting…"
+                    : !loaded
+                      ? historyError
+                        ? "会话不可用"
+                        : "正在加载会话…"
+                      : "发消息…"
+                }
+                placeholderTextColor="#949B9F"
+                selectionColor={colors.blueDark}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                style={{
+                  flex: 1,
+                  color: colors.text,
+                  height: inputHeight,
+                  minHeight: 44,
+                  maxHeight: 140,
+                  fontSize: 17,
+                  lineHeight: 24,
+                  paddingHorizontal: 2,
+                  paddingTop: 10,
+                  paddingBottom: 10,
+                  ...noFocusRing,
+                }}
+                multiline
+                editable
+                onKeyPress={
+                  Platform.OS === "web"
+                    ? (event) => {
+                        if (
+                          event.nativeEvent.key === "Enter" &&
+                          !("shiftKey" in event.nativeEvent && event.nativeEvent.shiftKey)
+                        ) {
+                          event.preventDefault();
+                          send();
+                        }
+                      }
+                    : undefined
+                }
+              />
+              <AnimatedPressable
+                accessibilityRole="button"
+                accessibilityLabel={speech.listening ? "停止语音输入" : "语音输入"}
+                accessibilityState={{ selected: speech.listening, disabled: !loaded || !isReady }}
+                disabled={!loaded || !isReady}
+                onPressIn={micPress.onPressIn}
+                onPressOut={micPress.onPressOut}
+                onTouchStart={(event) => {
+                  micStartY.current = event.nativeEvent.pageY;
+                  setMicCancelArmed(false);
+                }}
+                onTouchMove={(event) => {
+                  if (!speech.listening) return;
+                  const armed = shouldCancelDictation(micStartY.current, event.nativeEvent.pageY);
+                  if (armed !== micCancelArmed) setMicCancelArmed(armed);
+                }}
+                onPress={() => {
+                  // 滑过取消线再松手 = 取消（说错了能撤，不必先提交半句再删除）
+                  if (micCancelArmed) {
+                    setMicCancelArmed(false);
+                    hapticWarn();
+                    speech.cancel();
+                    return;
+                  }
+                  toggleSpeech();
+                }}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 24,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: speech.listening ? colors.danger : "transparent",
+                  opacity: !loaded || !isReady ? 0.4 : 1,
+                  transform: [{ scale: micPress.scale }],
+                }}
+              >
+                {speech.listening && <MicPulse level={speech.level} />}
+                <Mic size={21} strokeWidth={1.8} color={speech.listening ? "#FFF" : colors.text} />
+              </AnimatedPressable>
+              <AnimatedPressable
+                accessibilityRole="button"
+                accessibilityLabel={replying ? "停止回复" : uploading ? "正在上传附件" : "发送消息"}
+                accessibilityState={{ busy: uploading }}
+                disabled={!replying && (uploading || !draft.trim() || !loaded || !isReady)}
+                onPressIn={sendPress.onPressIn}
+                onPressOut={sendPress.onPressOut}
+                onPress={replying ? () => setPauseConfirm(true) : guard("send", send)}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 24,
+                  backgroundColor: replying || draft.trim() ? colors.blue : "#F3F5F6",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transform: [{ scale: sendPress.scale }],
+                }}
+              >
+                {replying ? (
+                  <Square size={18} fill={colors.text} strokeWidth={0} />
+                ) : uploading ? (
+                  <ActivityIndicator size="small" color={colors.text} />
+                ) : (
+                  <ArrowUp
+                    size={25}
+                    strokeWidth={1.8}
+                    color={draft.trim() ? colors.text : "#9CB5C5"}
+                  />
+                )}
+              </AnimatedPressable>
+            </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </View>
       {/* 应用内取景（原生）：拍完进确认面板 —— 不确认就直接进工作区太粗暴 */}
       {cameraOpen && (
         <InAppCamera
