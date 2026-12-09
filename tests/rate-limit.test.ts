@@ -64,6 +64,9 @@ test("createRateLimitStore caps total entries and evicts expired ones to make ro
 
 let db: Store, app: Awaited<ReturnType<typeof createApp>>["app"], config: Config, directory: string;
 before(async () => {
+  // 用例按 120/分钟 验证分桶行为；生产默认已放宽到 600（App 轮询会撞墙），
+  // 这里显式钉住窗口，免得改默认值就红。
+  process.env.RATE_LIMIT_MAX = "120";
   directory = await mkdtemp(join(tmpdir(), "openmuse-ratelimit-"));
   db = await createStore();
   config = {

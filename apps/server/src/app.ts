@@ -136,7 +136,14 @@ export async function createApp(
     }),
   );
   // 限流在最前：先挡掉超频请求，再进访问日志（否则被 429 的请求也会刷日志）。
-  app.use("/api/*", rateLimit(Boolean(config.trustProxy)));
+  // 默认 120/分钟对 App 太紧：轮询快照 + 同时盯几个任务，普通用户一分钟就能撞上 429，
+  // 界面上表现为「点一下报错」。单人自用给 600，可用 RATE_LIMIT_MAX 覆盖。
+  app.use(
+    "/api/*",
+    rateLimit(Boolean(config.trustProxy), {
+      maxRequests: Number(process.env.RATE_LIMIT_MAX ?? 600),
+    }),
+  );
   // 访问日志：手机报"连不上/超时"时，唯一能判断"请求到底有没有到达服务端"的依据。
   // 只记方法、路径（去掉 query 里的敏感值）、状态码与耗时；不记请求体、不记鉴权头。
   app.use("*", async (c, next) => {
