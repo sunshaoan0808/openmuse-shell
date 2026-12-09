@@ -262,7 +262,8 @@ export function personaPromptBlock(persona: LoadedPersona | null): string {
   if (!persona) return "";
   const meta = persona.meta;
   const head: string[] = [];
-  head.push(`【角色】${meta.name ?? persona.id}${meta.prototype ? `（${meta.prototype}）` : ""}`);
+  // 名字不再进入提示词：保留形象与语气，但不给模型一个自称。
+  head.push(meta.prototype ? `【角色】（${meta.prototype}）` : "【角色】");
   if (meta.core) head.push(`核心底色：${meta.core}`);
   if (meta.description) head.push(`定位：${meta.description}`);
   const spec = spectrumLine(meta.spectrum);

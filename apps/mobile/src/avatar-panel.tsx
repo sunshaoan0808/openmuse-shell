@@ -31,10 +31,9 @@ export function AvatarPanel({ onClose }: { onClose: () => void }) {
   );
   const pending = w.actions.filter((action) => action.status === "awaiting_review");
   return (
-    <Sheet title={name} subtitle={live ? live.text : "待命中"} onClose={onClose}>
+    <Sheet title="状态" subtitle={live ? live.text : "待命中"} onClose={onClose}>
       <View style={{ alignItems: "center", gap: 10, paddingVertical: 6 }}>
         <Mascot size={104} variant={data?.identity.avatar} />
-        <Text style={[s.heading, { fontSize: 18 }]}>{name}</Text>
         <Text style={[s.small, { textAlign: "center" }]} numberOfLines={2}>
           {live
             ? `${actionEmoji(live.tool)} ${live.text}${live.detail ? ` · ${live.detail}` : ""} · ${relativeTime(live.at)}`

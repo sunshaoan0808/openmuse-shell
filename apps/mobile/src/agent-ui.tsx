@@ -2485,7 +2485,6 @@ export function AppsScreen() {
                 </Pressable>
               ))}
             </View>
-            <Field label="名称" value={name} onChangeText={setName} />
             <View style={[s.row, { gap: 8 }]}>
               {(["warm", "concise", "thoughtful"] as const).map((item) => (
                 <Button key={item} small primary={tone === item} onPress={() => setTone(item)}>
