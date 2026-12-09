@@ -232,7 +232,7 @@ export default function App() {
                     </Button>
                     <Text style={[s.small, { marginTop: 15 }]}>
                       填你的 OpenMuse 服务器地址（例如
-                      http://你的服务器:8787）。它会记在这台设备上。本地工作区无需密钥。
+                      http://10.7.0.6:8787）。它会记在这台设备上。本地工作区无需密钥。
                     </Text>
                   </Card>
                 )}
@@ -414,6 +414,8 @@ function WorkspaceShell({
   const liveStatus = live ? `${live.text}${liveDetail ? ` · ${liveDetail}` : ""}` : "";
   // 聊天出问题时，顶栏必须先说实话：否则会出现"屏幕上是红色报错、顶栏还说正在搜索"
   // 相位（runPhase）排在服务端活动之前：思考/出字只有客户端知道，且描述的就是眼前这轮
+  // 忙 = 有客户端相位（思考/出字/用工具）或上一轮出错；空闲时不显示任何文字。
+  const busy = Boolean(chatTrouble || runPhase);
   const status =
     (chatTrouble ? `刚才出错了 · ${chatTrouble}` : "") ||
     runPhase ||
@@ -696,7 +698,7 @@ function WorkspaceShell({
             <View style={{ alignItems: "center", gap: 1 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${agentName} activity and approvals`}
+                accessibilityLabel="打开状态与审批"
                 onPress={() => setAvatarOpen(true)}
                 style={({ pressed }) => ({
                   alignItems: "center",
@@ -704,24 +706,33 @@ function WorkspaceShell({
                   opacity: pressed ? 0.65 : 1,
                 })}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    maxWidth: "100%",
+                    paddingHorizontal: busy ? 10 : 0,
+                    paddingVertical: busy ? 5 : 0,
+                    borderRadius: 18,
+                    backgroundColor: busy ? colors.card : "transparent",
+                  }}
+                >
                   <Mascot size={24} variant={data?.identity.avatar} />
-                  <View style={{ maxWidth: 190 }}>
+                  {/*
+                    照 Muse 的 HatchStatusPill：头像常驻，状态文字只在「忙」时出现。
+                    空闲不显示任何文字；忙时单行 + 省略号 + 封顶宽度，
+                    浮层高度不随文案换行变化，不会压住下面第一条消息。
+                  */}
+                  {busy && (
                     <Text
                       numberOfLines={1}
-                      style={{
-                        fontSize: 15,
-                        fontWeight: "600",
-                        color: colors.text,
-                        letterSpacing: -0.3,
-                      }}
+                      ellipsizeMode="tail"
+                      style={{ flexShrink: 1, maxWidth: 190, fontSize: 12, color: colors.muted }}
                     >
-                      {agentName}
-                    </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
                       {status}
                     </Text>
-                  </View>
+                  )}
                 </View>
               </Pressable>
             </View>
