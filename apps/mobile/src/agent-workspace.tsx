@@ -48,7 +48,9 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
-      const next = await api.request<AgentWorkspace>("/api/agent");
+      // 轮询拿精简快照：产物正文不在每次轮询里搬（默认快照 5.9MB，slim 后 ~0.9MB）。
+      // 正文在打开产物时按 id 单独取。
+      const next = await api.request<AgentWorkspace>("/api/agent?slim=1");
       if (version === requestVersion.current) {
         setData(next);
         setError("");

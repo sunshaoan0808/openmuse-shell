@@ -27,6 +27,12 @@ const goalPatchSchema = z.object({
     .optional(),
 });
 
+/**
+ * 轮询快照里单条产物正文保留多少字：够渲染卡片摘要即可，
+ * 完整正文点开时再按 id 取（见 GET /artifacts/:id）。
+ */
+const SLIM_CONTENT_CHARS = 300;
+
 export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: string } }> {
   const app = new Hono<{ Variables: { owner: string } }>();
   app.get("/", async (c) => {
@@ -36,7 +42,47 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
       readActivities(service.db, owner),
     ]);
     // live：智能体此刻在干什么（App 的动态页显示实时状态）
-    return c.json({ ...snapshot, live });
+    //
+    // slim=1 给轮询用：产物正文（content/base64）不在快照里重复搬。
+    // 实测默认快照 5.89MB，其中 4.6MB 是 491 条产物的正文/base64，而 App 每 3 秒拉一次——
+    // 手机上就是「点一下要等一秒」：JS 线程一直在解析与重渲染这份快照。
+    if (c.req.query("slim") !== "1") return c.json({ ...snapshot, live });
+    const artifacts = snapshot.artifacts.map((artifact) => {
+      const data = (artifact.data ?? {}) as Record<string, unknown>;
+      const content = typeof data.content === "string" ? data.content : "";
+      const base64 = typeof data.base64 === "string" ? data.base64 : "";
+      if (!content && !base64) return artifact;
+      return {
+        ...artifact,
+        data: {
+          ...data,
+          content:
+            content.length > SLIM_CONTENT_CHARS ? content.slice(0, SLIM_CONTENT_CHARS) : content,
+          base64: undefined,
+          __slim: true,
+          // 客户端据此决定要不要显示「保存 / 打开」并在点击时来取全文
+          __hasBase64: Boolean(base64),
+          size: content.length + base64.length,
+        },
+      };
+    });
+    // 任务结果同样只留摘要：列表只用到 resultSummary()，详情走 /tasks/:id 拿全文。
+    const tasks = (snapshot.tasks ?? []).map((task) => {
+      const result = typeof task.result === "string" ? task.result : "";
+      if (result.length <= SLIM_CONTENT_CHARS) return task;
+      return { ...task, result: `${result.slice(0, SLIM_CONTENT_CHARS)}…`, __slim: true };
+    });
+    return c.json({ ...snapshot, artifacts, tasks, live });
+  });
+  // 产物详情：轮询拿不到正文时按 id 单独取（点开文件才付这份流量）
+  app.get("/artifacts/:id", async (c) => {
+    const artifact = await service.db.get<Record<string, unknown>>(
+      c.get("owner"),
+      "agent-artifacts",
+      c.req.param("id"),
+    );
+    if (!artifact) return c.json({ error: "没有这个产物" }, 404);
+    return c.json(artifact);
   });
   app.post("/tasks", async (c) => {
     // 带 Idempotency-Key 的派活可以安全重试：同一个 key 只会产生一个任务

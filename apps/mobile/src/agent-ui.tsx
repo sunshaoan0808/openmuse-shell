@@ -837,28 +837,52 @@ function artifactKindLabel(kind: AgentArtifact["kind"]) {
  * 之前这类文件随沙箱销毁，任务说写好了、用户哪儿也找不到。
  */
 function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
+  const { api } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const path = typeof artifact.data.path === "string" ? artifact.data.path : artifact.title;
-  const mime = typeof artifact.data.mime === "string" ? artifact.data.mime : "";
-  const base64 = typeof artifact.data.base64 === "string" ? artifact.data.base64 : "";
-  const content = typeof artifact.data.content === "string" ? artifact.data.content : "";
+  // 轮询快照里产物正文被裁过（__slim）：打开这张卡时再按 id 取全文，
+  // 不在每 3 秒的轮询里重复搬 5MB 正文——那是「点一下等一秒」的根源。
+  const [full, setFull] = useState<Record<string, unknown> | undefined>(
+    artifact.data && !(artifact.data as { __slim?: boolean }).__slim ? artifact.data : undefined,
+  );
+  // 只在真的要读正文或下载时才取全文：挂载即拉会让一屏卡片发 N 个请求。
+  async function ensureFull(): Promise<Record<string, unknown>> {
+    if (full) return full;
+    const loaded = await api.request<{ data?: Record<string, unknown> }>(
+      `/api/agent/artifacts/${artifact.id}`,
+    );
+    const next = loaded?.data ?? {};
+    setFull(next);
+    return next;
+  }
+  const data = (full ?? {}) as Record<string, unknown>;
+  const path = typeof data.path === "string" ? data.path : artifact.title;
+  const mime = typeof data.mime === "string" ? data.mime : "";
+  const base64 = typeof data.base64 === "string" ? data.base64 : "";
+  // 快照里 base64 被裁掉了，但服务端会告诉我们它本来有没有
+  const hasBinary =
+    Boolean(base64) || (artifact.data as { __hasBase64?: boolean })?.__hasBase64 === true;
+  const content = typeof data.content === "string" ? data.content : "";
   const shown = expanded ? content : content.slice(0, 1200);
 
   // 二进制产物（pptx / pdf / 图片）：存到缓存再交系统面板，别在聊天里铺 base64。
   async function saveBinary() {
-    if (busy || !base64) return;
+    if (busy) return;
     setBusy(true);
     try {
+      const loaded = base64 ? undefined : await ensureFull();
+      const binary = base64 || (typeof loaded?.base64 === "string" ? loaded.base64 : "");
+      const mimeType = mime || (typeof loaded?.mime === "string" ? loaded.mime : "");
+      if (!binary) return;
       const FileSystem = await import("expo-file-system/legacy");
       const Sharing = await import("expo-sharing");
       const name = path.split("/").pop() || "artifact.bin";
       const uri = `${FileSystem.cacheDirectory}${name}`;
-      await FileSystem.writeAsStringAsync(uri, base64, {
+      await FileSystem.writeAsStringAsync(uri, binary, {
         encoding: FileSystem.EncodingType.Base64,
       });
       if (await Sharing.isAvailableAsync())
-        await Sharing.shareAsync(uri, mime ? { mimeType: mime } : undefined);
+        await Sharing.shareAsync(uri, mimeType ? { mimeType } : undefined);
     } finally {
       setBusy(false);
     }
@@ -871,7 +895,7 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
         <Chip>{artifactKindLabel("file")}</Chip>
       </View>
       <Text style={s.muted}>{artifact.summary}</Text>
-      {base64 ? (
+      {hasBinary ? (
         <Pressable accessibilityRole="button" onPress={() => void saveBinary()} hitSlop={8}>
           <Text style={{ color: colors.blueDark, fontSize: 13 }}>
             {busy ? "正在准备…" : "保存 / 打开这个文件"}
@@ -896,7 +920,14 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
             {content.length > shown.length ? "\n…" : ""}
           </Text>
           {content.length > shown.length && (
-            <Pressable accessibilityRole="button" onPress={() => setExpanded(true)} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setExpanded(true);
+                void ensureFull();
+              }}
+              hitSlop={8}
+            >
               <Text style={{ color: colors.blueDark, fontSize: 12 }}>展开全文</Text>
             </Pressable>
           )}
@@ -910,7 +941,8 @@ export function ArtifactCard({ artifact }: { artifact: AgentArtifact }) {
   const [expanded, setExpanded] = useState(false);
   if (artifact.kind === "finance") return <FinanceArtifact artifact={artifact} />;
   if (artifact.kind === "file") return <FileArtifact artifact={artifact} />;
-  const rows = Object.entries(artifact.data);
+  // 轮询快照带的内部标记（__slim 等）不是内容，别当字段渲染
+  const rows = Object.entries(artifact.data).filter(([key]) => !key.startsWith("__"));
   return (
     <Card style={{ gap: 13, backgroundColor: colors.card }}>
       <View style={s.between}>
