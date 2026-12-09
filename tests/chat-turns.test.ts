@@ -324,3 +324,31 @@ test("turn 记录带上触发它的用户消息 id（客户端靠它对账）", 
   // 不传就保持 undefined，老记录不受影响
   assert.equal(newTurn("t2", "thread", "2026-12-09T00:00:00.000Z").userMessageId, undefined);
 });
+
+test("同一条助手消息写两次：保留更长的那份（客户端先落的半截 vs 服务端完整版）", () => {
+  const id = "conv-x";
+  const base = emptyConversation(id);
+  const first = appendMessages(
+    base,
+    id,
+    [{ id: "a1", role: "assistant", content: "我是助手，简单说说：**查信息**" }],
+    "2026-12-09T00:00:00.000Z",
+  ).next;
+  const second = appendMessages(
+    first,
+    id,
+    [
+      {
+        id: "a1",
+        role: "assistant",
+        content: `${"我是助手，简单说说：**查信息**".padEnd(10)}\n\n- 第一条\n- 第二条\n- 第三条，完整收尾。`,
+      },
+    ],
+    "2026-12-09T00:00:01.000Z",
+  ).next;
+  const stored = second.messages.find((message) => message.id === "a1");
+  assert.ok(stored);
+  assert.match(String(stored.content), /完整收尾/);
+  // 不会多出一条重复消息
+  assert.equal(second.messages.filter((message) => message.id === "a1").length, 1);
+});

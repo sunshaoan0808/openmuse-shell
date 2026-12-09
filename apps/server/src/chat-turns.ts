@@ -55,7 +55,29 @@ export function appendMessages(
   let seq = base.seq;
   for (const candidate of incoming) {
     const candidateId = messageId(candidate);
-    if (!candidateId || known.has(candidateId)) continue;
+    if (!candidateId) continue;
+    if (known.has(candidateId)) {
+      // 同一条消息被写两次：客户端先落盘的是「流还没写完」的半截内容，
+      // 服务端后台那一支随后写的是完整版。以前先到先得，于是完整回答被丢掉，
+      // 会话里永远停在一半（实测「介绍下自己」停在「（新」）。
+      // 规则：同 id 取更长的正文。
+      const index = messages.findIndex((message) => message.id === candidateId);
+      if (index >= 0) {
+        const existing = messages[index] as Record<string, unknown>;
+        const before = typeof existing.content === "string" ? existing.content : "";
+        const after =
+          typeof (candidate as { content?: unknown }).content === "string"
+            ? (candidate as { content: string }).content
+            : "";
+        if (after.length > before.length)
+          messages[index] = {
+            ...existing,
+            ...(candidate as Record<string, unknown>),
+            id: candidateId,
+          } as StoredMessage;
+      }
+      continue;
+    }
     known.add(candidateId);
     seq += 1;
     const stored = { ...(candidate as Record<string, unknown>), id: candidateId, seq, at: now };
@@ -176,7 +198,13 @@ export function newTurn(
   now: string,
   userMessageId?: string,
 ): ChatTurn {
-  return { id, threadId, status: "running", startedAt: now, ...(userMessageId ? { userMessageId } : {}) };
+  return {
+    id,
+    threadId,
+    status: "running",
+    startedAt: now,
+    ...(userMessageId ? { userMessageId } : {}),
+  };
 }
 
 export function finishTurn(
@@ -356,6 +384,13 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
   if (body.length > 120 && mostlyChinese && !endsCleanly)
     return { status: "failed", error: "回答中途断了（上游提前结束），已安排重新生成" };
   if (!spoke) return { status: "failed", error: "这一轮只调了工具、没有给出回答，已安排自动续跑" };
+  // 临时诊断：本轮服务端到底收了多少字（对照客户端存下来的长度，判断是模型停了还是被覆盖）
+  console.error({
+    context: { phase: "turn-outcome" },
+    status: "succeeded",
+    chars: text.trim().length,
+    tail: text.trim().slice(-20),
+  });
   return { status: "succeeded" };
 }
 
