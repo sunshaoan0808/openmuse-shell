@@ -803,11 +803,16 @@ export function ChatScreen({
   // 顶栏状态行跟着聊天的真实状态走：出错/被中断时，顶栏不许再说"正在搜索网页…"
   // （顶栏读的是服务端的实时活动；客户端把流断了它并不知道 —— 真机上撞到过）
   useEffect(() => {
+    // 服务端已经安排续跑/重新生成时，这不是「要你处理的错误」：
+    // 别在顶栏挂一条「上一轮出错」，否则用户看到的就是「明明在重试，还报失败」。
+    const resuming = /自动续跑|重新生成|自动重试/.test(lastTurn?.error ?? "");
     const stuck =
       !busy && !agent.isRunning && lastTurn && ["failed", "interrupted"].includes(lastTurn.status)
-        ? lastTurn.status === "interrupted"
-          ? "上一轮被中断"
-          : "上一轮出错"
+        ? resuming
+          ? ""
+          : lastTurn.status === "interrupted"
+            ? "上一轮被中断"
+            : "上一轮出错"
         : "";
     setChatTrouble(error || stuck);
   }, [error, busy, agent.isRunning, lastTurn, setChatTrouble]);
@@ -1851,7 +1856,7 @@ export function ChatScreen({
         agent.messages.at(-1)?.role === "user" &&
         // 服务端已安排自动续跑：这时不是「出错要你处理」，是「正在重试」。
         // 之前照样弹红条 +「重试回复」，用户以为没救了（实测 22 秒后答案就来了）。
-        !/自动续跑/.test(lastTurn.error ?? "") && (
+        !/自动续跑|重新生成|自动重试/.test(lastTurn.error ?? "") && (
           <ErrorNotice
             error={
               lastTurn.status === "interrupted"
@@ -1865,7 +1870,7 @@ export function ChatScreen({
         !!lastTurn &&
         lastTurn.status === "failed" &&
         agent.messages.at(-1)?.role === "user" &&
-        /自动续跑/.test(lastTurn.error ?? "") && (
+        /自动续跑|重新生成|自动重试/.test(lastTurn.error ?? "") && (
           <Text style={[s.small, { color: colors.muted }]}>
             刚才上游没返回内容，正在自动重试——不用管它，答案会自己补上来。
           </Text>
