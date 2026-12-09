@@ -1121,6 +1121,8 @@ export function ChatScreen({
       // 手感就是「按下去卡一秒才出现」。
       optimistic.current.add(id);
       agent.addMessage({ id, role: "user", content: text });
+      // 本地先上屏：addMessage 不保证立刻触发重渲染（见 pendingOut 注释）
+      setPendingOut((prev) => [...prev, { id, role: "user", content: text }]);
       queue.enqueue({ id, text });
       followLatest.current = true;
       setAwayFromLatest(false);
@@ -1141,6 +1143,8 @@ export function ChatScreen({
       const id = `choice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       optimistic.current.add(id);
       agent.addMessage({ id, role: "user", content: text });
+      // 本地先上屏：addMessage 不保证立刻触发重渲染（见 pendingOut 注释）
+      setPendingOut((prev) => [...prev, { id, role: "user", content: text }]);
       const completion = new Promise<void>((resolve, reject) => {
         choiceCompletions.current.set(id, { resolve, reject });
       });
@@ -1415,6 +1419,25 @@ export function ChatScreen({
     latestUserIndex >= 0 && typeof messages[latestUserIndex]?.content === "string"
       ? messages[latestUserIndex].content
       : null;
+  // 已点发送、但还没进 agent.messages 的那条。CopilotKit 的 addMessage 不保证
+  // 立刻触发重渲染（实测：先出现「思考中」，自己的问题过一会儿才冒出来），
+  // 所以本地先兜一层，保证「按下即上屏」。
+  const [pendingOut, setPendingOut] = useState<{ id: string; role: "user"; content: string }[]>([]);
+  // 进了 agent.messages 就从本地这层摘掉，避免重复
+  useEffect(() => {
+    const landed = (item: { id: string; content: string }) =>
+      messages.some(
+        (message) =>
+          message.id === item.id ||
+          // 兜底：服务端换了 id 也算已经上屏（否则会同时出现两条一样的问题）
+          (message.role === "user" &&
+            typeof message.content === "string" &&
+            message.content.trim() === item.content.trim()),
+      );
+    setPendingOut((prev) =>
+      prev.some((item) => landed(item)) ? prev.filter((item) => !landed(item)) : prev,
+    );
+  }, [messages]);
   // 记忆化：messages 不变时不重建数组 —— FlatList 靠 data 的身份判断要不要重刷各行
   const visible = useMemo(() => {
     // 前台只留「问」与「答」：工具调用与中间轮次不进聊天流（要看细节去点任务/动态）。
@@ -1430,8 +1453,13 @@ export function ChatScreen({
     );
     // 晚到的回答按 turnOf 摆回它的问题下面：后台跑很久的那一轮，答案落库时只能追加到末尾，
     // 中间用户又聊了别的，看起来就像"问了没答"。
-    return orderByTurn(stripped);
-  }, [messages]);
+    const ordered = orderByTurn(stripped);
+    // 本地兜底的那条挂在最后（等它进了 agent.messages 就会自然消失）
+    const missing = pendingOut.filter(
+      (item) => !messages.some((message) => message.id === item.id),
+    );
+    return missing.length ? [...ordered, ...missing] : ordered;
+  }, [messages, pendingOut]);
   // 第一次拿到消息时只登记、不播动画（历史记录一次刷出几十条气泡并不好看）
   if (visible.length && !hydratedMessages.current) {
     for (const message of visible) animatedMessages.current.add(message.id);
