@@ -1,9 +1,11 @@
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -22,6 +24,15 @@ interface AgentContextValue {
   refresh: () => Promise<void>;
   mutate: <T>(path: string, body: unknown, idempotencyKey?: string) => Promise<T>;
   delegate: (input: CreateTaskInput) => Promise<AgentTask>;
+}
+
+/**
+ * 相位（聊天层推导的「正在思考 / 正在出字 / 正在用工具」）单独一条 context。
+ *
+ * 它每出一段字就可能更新，和数据快照不是同一种节奏；混在同一个 value 里会让
+ * 每次相位变化都把任务列表、通知列表这些纯数据消费者一起重渲染。
+ */
+export interface AgentPhase {
   /**
    * 聊天这一层最近一次"出问题了"（连不上/这一轮失败），顶栏状态行要优先说这个。
    * 原因：顶栏读的是服务端的实时活动，客户端把流断了它并不知道，于是界面上
@@ -38,6 +49,8 @@ interface AgentContextValue {
   setRunPhase: (text: string) => void;
 }
 const AgentContext = createContext<AgentContextValue | null>(null);
+/** 相位单独一条线：聊天每出一个字都会更新它，不该把所有数据消费者一起拖下水。 */
+const AgentPhaseContext = createContext<AgentPhase | null>(null);
 export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
   const { api } = useWorkspace();
   const [data, setData] = useState<AgentWorkspace>();
@@ -52,8 +65,12 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
       // 正文在打开产物时按 id 单独取。
       const next = await api.request<AgentWorkspace>("/api/agent?slim=1");
       if (version === requestVersion.current) {
-        setData(next);
-        setError("");
+        // 后台刷新标成「非紧急」：用户点通知/任务时 React 先处理点击，
+        // 不会让一份轮询结果把这下按住（这是「点一下等一秒」的另一半原因）。
+        startTransition(() => {
+          setData(next);
+          setError("");
+        });
       }
     } catch (e) {
       if (version === requestVersion.current) setError(e instanceof Error ? e.message : String(e));
@@ -121,23 +138,25 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
       ),
     [mutate],
   );
-  return (
-    <AgentContext.Provider
-      value={{
-        data,
-        error,
-        refresh,
-        mutate,
-        delegate,
-        chatTrouble,
-        setChatTrouble,
-        runPhase,
-        setRunPhase,
-      }}
-    >
-      {children}
-    </AgentContext.Provider>
+  // 记忆化：父组件重渲染但依赖没变时，消费者不再跟着重渲染
+  const value = useMemo(
+    () => ({ data, error, refresh, mutate, delegate }),
+    [data, error, refresh, mutate, delegate],
   );
+  const phase = useMemo(
+    () => ({ chatTrouble, setChatTrouble, runPhase, setRunPhase }),
+    [chatTrouble, runPhase],
+  );
+  return (
+    <AgentPhaseContext.Provider value={phase}>
+      <AgentContext.Provider value={value}>{children}</AgentContext.Provider>
+    </AgentPhaseContext.Provider>
+  );
+}
+export function useAgentPhase(): AgentPhase {
+  const phase = useContext(AgentPhaseContext);
+  if (!phase) throw new Error("智能体工作区不可用");
+  return phase;
 }
 export function useAgentWorkspace() {
   const context = useContext(AgentContext);

@@ -11,8 +11,9 @@ import { createJevAdapter } from "../jev/adapter.ts";
 import { JevService } from "../jev/service.ts";
 import { presentChoicesSpec } from "../jev/tools.ts";
 import { chatInstructions, jevInstructions } from "./chat-prompt.ts";
+import { chatToolsOnDemand } from "./chat-tool-sets.ts";
 import type { ChatToolContext } from "./chat-tools.ts";
-import { chatTools, lastUserText } from "./chat-tools.ts";
+import { lastUserText } from "./chat-tools.ts";
 import { forMastra } from "./mastra-tools.ts";
 import { mcpTools } from "./mcp-tools.ts";
 import type { AgentService } from "./service.ts";
@@ -128,7 +129,7 @@ export function createMastraChatAgent(
             signal,
           },
         ),
-        ...chatTools(chatContext),
+        ...chatToolsOnDemand(chatContext),
         // 选项/对比卡工具：上游只挂在自带引擎上，这里补到 Mastra 路径，否则我们这台跑 mastra 时功能是死的。
         // execute 里现取 latestUserText：spec 只在构造时吃一次 userMessage，而用户原话要到 stream() 才拿到。
         ...(jev

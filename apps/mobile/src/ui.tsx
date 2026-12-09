@@ -440,7 +440,7 @@ export function Sheet({
     if (!hero || !frame || closing.current || started.current) return;
     // 只飞一次：内容加载导致面板高度变化时会重新 onLayout，不能让它重飞
     started.current = true;
-    Animated.timing(scrim, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+    Animated.timing(scrim, { toValue: 1, duration: 200, useNativeDriver: true }).start();
     Animated.timing(morph, {
       toValue: 1,
       duration: 340,

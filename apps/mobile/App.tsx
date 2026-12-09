@@ -29,7 +29,7 @@ import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-
 import type { Section, Workspace } from "../../packages/domain/src";
 import { pickActiveTask } from "./src/active-task";
 import { AgentActivityScreen, AppsScreen, GoalsScreen, IdeasScreen } from "./src/agent-ui";
-import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
+import { AgentWorkspaceProvider, useAgentPhase, useAgentWorkspace } from "./src/agent-workspace";
 import {
   apiUrl,
   createSession,
@@ -378,7 +378,8 @@ function WorkspaceShell({
   prompt?: { id: number; text: string };
 }) {
   const { workspace, section, navigate, open } = useWorkspace();
-  const { data, chatTrouble, runPhase } = useAgentWorkspace();
+  const { data } = useAgentWorkspace();
+  const { chatTrouble, runPhase } = useAgentPhase();
   // 顶栏要覆盖状态栏那条区域（否则会露出一条"窄白带"），所以需要顶部安全区高度
   const insets = useSafeAreaInsets();
   const {

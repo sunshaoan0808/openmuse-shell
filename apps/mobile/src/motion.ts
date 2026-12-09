@@ -98,7 +98,7 @@ export function usePulse({
 }
 
 /** 面板从下方进入：透明度 + 位移 + 轻微缩放，让"详情"不再是硬切。 */
-export function useSheetEntrance({ distance = 26, from = 0.97, duration = motion.slow } = {}) {
+export function useSheetEntrance({ distance = 26, from = 0.97, duration = 240 } = {}) {
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(progress, {

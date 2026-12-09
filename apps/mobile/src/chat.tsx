@@ -47,7 +47,7 @@ import type { ActionProposal } from "../../../packages/domain/src";
 import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { orderByTurn } from "../../../packages/domain/src/turn-order";
 import { RunActivityCard, stepsOfCurrentRun } from "./activity-card";
-import { useAgentWorkspace } from "./agent-workspace";
+import { useAgentPhase, useAgentWorkspace } from "./agent-workspace";
 import { humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
 import { BrowserActionCard } from "./browser-action-card";
@@ -695,7 +695,8 @@ export function ChatScreen({
   const [runStart, setRunStart] = useState<number | undefined>(undefined);
   const [runEnd, setRunEnd] = useState<number | undefined>(undefined);
   const [error, setError] = useState("");
-  const { setChatTrouble, setRunPhase, data: agentData } = useAgentWorkspace();
+  const { data: agentData } = useAgentWorkspace();
+  const { setChatTrouble, setRunPhase } = useAgentPhase();
   const [loaded, setLoaded] = useState(false);
   const [picking, setPicking] = useState(false);
   const [attachments, setAttachments] = useState<string[]>([]);
