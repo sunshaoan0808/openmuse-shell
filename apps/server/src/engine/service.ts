@@ -44,7 +44,10 @@ import { defaultSandboxRoot, destroySandbox } from "../sandbox.ts";
 import { SearchService } from "../search.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { activityForTask } from "./activity-fold.ts";
+import { getApprovalService } from "./approval-store.ts";
+import { compactConversation } from "./compaction.ts";
 import { analyzeSpending } from "./finance.ts";
+import { rebuildMemoryFiles } from "./memory-files.ts";
 import { executeModelTask } from "./model.ts";
 import {
   countPageDiff,
@@ -53,7 +56,6 @@ import {
   pageLines,
   withoutRelativeTimes,
 } from "./page-diff.ts";
-import { getApprovalService } from "./approval-store.ts";
 import { collectSalvageable } from "./sandbox-salvage.ts";
 import { LostLeaseError, type TaskContext, TaskWorker } from "./worker.ts";
 
@@ -94,6 +96,9 @@ export class AgentService {
     await this.worker.stop();
     while (this.refreshing) await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  /** 会话压缩节流：同一线程 10 分钟内最多压一次（压缩要调模型，不能每分钟都跑）。 */
+  private compactionAt = new Map<string, number>();
+
   private async maintain() {
     if (this.refreshing) return;
     this.refreshing = true;
@@ -115,6 +120,33 @@ export class AgentService {
           .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
           .slice(300);
         for (const command of stale) await this.db.remove(owner, "computer-commands", command.id);
+      }
+      // 会话窗口压缩：超出 6 万字预算的那段先提炼成记忆，再移出上下文。
+      // 截断会丢信息，压缩不丢 —— 这是「借鉴 Muse 记忆分层」缺的那一半。
+      for (const { owner, value } of await this.db.scan<{ id: string; messages?: unknown[] }>(
+        "conversations",
+      )) {
+        const messages = (value.messages ?? []) as {
+          id?: string;
+          role?: string;
+          content?: unknown;
+        }[];
+        if (messages.length < 60) continue;
+        const key = `${owner}:${value.id}`;
+        const last = this.compactionAt.get(key) ?? 0;
+        if (Date.now() - last < 10 * 60_000) continue;
+        this.compactionAt.set(key, Date.now());
+        try {
+          const outcome = await compactConversation(this.db, owner, value.id, messages);
+          if (outcome.compacted)
+            console.log(
+              `[compaction] ${owner}/${value.id} 压缩 ${outcome.compacted} 条 → 记忆 ${outcome.facts} 条`,
+            );
+          // 库是真源，文件是视图：压缩完立刻重渲染，MEMORY.md 不会停在旧条数
+          if (outcome.facts) await rebuildMemoryFiles(this.db, owner);
+        } catch (error) {
+          console.warn(`[compaction] ${owner}/${value.id} 失败：`, error);
+        }
       }
       // Recover publications if the process exited after committing an outcome.
       for (const { owner, value } of await this.db.scan<AgentTask>("tasks"))

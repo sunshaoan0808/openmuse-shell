@@ -228,7 +228,7 @@ export interface SedimentOutcome {
 }
 
 /** 默认补全实现：与 `vision.ts` 同一条路子（OpenAI 兼容 /chat/completions）。 */
-async function defaultComplete(prompt: string): Promise<{ text?: string; error?: string }> {
+export async function completeOnce(prompt: string): Promise<{ text?: string; error?: string }> {
   const base = process.env.OPENAI_BASE_URL?.replace(/\/+$/, "");
   if (!base) return { error: "未配置 OPENAI_BASE_URL" };
   try {
@@ -290,7 +290,7 @@ export async function sedimentTurnMemories(
   const last = lastRunAt.get(owner) ?? 0;
   if (Date.now() - last < MIN_INTERVAL_MS) return { ...nothing, skipped: "距上次沉淀太近" };
 
-  const complete = deps.complete ?? defaultComplete;
+  const complete = deps.complete ?? completeOnce;
   /** 可回滚日志出口：不传就完全不写（测试里的内存 store 不区分 kind，写了会污染它的记忆列表）。 */
   const log = deps.logSink;
 
