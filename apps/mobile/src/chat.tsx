@@ -780,7 +780,7 @@ export function ChatScreen({
    * 按游标拉增量（Telegram 那套 offset）：重开 App 时把断线期间写完的回复补回来，
    * 同时用"服务端已存到哪些消息"给本地待发队列清账（ACK）。
    */
-  const [lastTurn, setLastTurn] = useState<{ status: string } | null>(null);
+  const [lastTurn, setLastTurn] = useState<{ status: string; error?: string } | null>(null);
   // 本次跑动的用时：转成"在跑"记起点、转回空闲记终点（卡片只显示当前这次，所以不必持久化）
   const runClock = useRef(false);
   useEffect(() => {
@@ -825,7 +825,7 @@ export function ChatScreen({
     const result = await api.request<{
       messages: Message[];
       seq: number;
-      turn?: { status: string } | null;
+      turn?: { status: string; error?: string } | null;
       /** 已撤回的消息 id（服务端每次都全量带上）：合并时把本地副本清掉，不复活 */
       tombstones?: string[];
     }>(
@@ -1758,7 +1758,10 @@ export function ChatScreen({
         !agent.isRunning &&
         !!lastTurn &&
         ["failed", "interrupted"].includes(lastTurn.status) &&
-        agent.messages.at(-1)?.role === "user" && (
+        agent.messages.at(-1)?.role === "user" &&
+        // 服务端已安排自动续跑：这时不是「出错要你处理」，是「正在重试」。
+        // 之前照样弹红条 +「重试回复」，用户以为没救了（实测 22 秒后答案就来了）。
+        !/自动续跑/.test(lastTurn.error ?? "") && (
           <ErrorNotice
             error={
               lastTurn.status === "interrupted"
@@ -1766,6 +1769,16 @@ export function ChatScreen({
                 : "上一轮出错了。点「重试回复」重新问一次。"
             }
           />
+        )}
+      {!busy &&
+        !agent.isRunning &&
+        !!lastTurn &&
+        lastTurn.status === "failed" &&
+        agent.messages.at(-1)?.role === "user" &&
+        /自动续跑/.test(lastTurn.error ?? "") && (
+          <Text style={[s.small, { color: colors.muted }]}>
+            刚才上游没返回内容，正在自动重试——不用管它，答案会自己补上来。
+          </Text>
         )}
       <ErrorNotice error={error} />
       {!!error && (
