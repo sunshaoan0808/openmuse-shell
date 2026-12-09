@@ -1326,12 +1326,22 @@ export function ChatScreen({
       ? messages[latestUserIndex].content
       : null;
   // 记忆化：messages 不变时不重建数组 —— FlatList 靠 data 的身份判断要不要重刷各行
-  const visible = useMemo(
+  const visible = useMemo(() => {
+    // 前台只留「问」与「答」：工具调用与中间轮次不进聊天流（要看细节去点任务/动态）。
+    // 空正文的 assistant 消息 = 只发了工具调用，什么都没说，留着就是一张卡片噪声。
+    const textOf = (message: { content?: unknown }) =>
+      typeof message.content === "string" ? message.content.trim() : "";
+    const kept = messages.filter(
+      (m) => m.role === "user" || (m.role === "assistant" && textOf(m).length > 0),
+    );
+    // 留下有正文的助手消息，但把它的工具调用摘掉（卡片不再渲染，文字照常显示）
+    const stripped = kept.map((m) =>
+      m.role === "assistant" && "toolCalls" in m ? { ...m, toolCalls: [] } : m,
+    );
     // 晚到的回答按 turnOf 摆回它的问题下面：后台跑很久的那一轮，答案落库时只能追加到末尾，
     // 中间用户又聊了别的，看起来就像"问了没答"。
-    () => orderByTurn(messages.filter((m) => m.role === "user" || m.role === "assistant")),
-    [messages],
-  );
+    return orderByTurn(stripped);
+  }, [messages]);
   // 第一次拿到消息时只登记、不播动画（历史记录一次刷出几十条气泡并不好看）
   if (visible.length && !hydratedMessages.current) {
     for (const message of visible) animatedMessages.current.add(message.id);

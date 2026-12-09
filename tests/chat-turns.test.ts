@@ -170,12 +170,15 @@ test("空回合判定：有正文 ⇒ succeeded", () => {
   assert.deepEqual(turnOutcome(events), { status: "succeeded" });
 });
 
-test("空回合判定：只发起工具调用（没有正文）仍是成功的中间轮次", () => {
+test("空回合判定：只发起工具调用（没有正文）算失败 —— 用户屏幕上什么都没有", () => {
   const events: AgUiLikeEvent[] = [
     { type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "AGUISendStateSnapshot" },
     { type: "TOOL_CALL_ARGS", toolCallId: "t1", delta: "{}" },
   ];
-  assert.deepEqual(turnOutcome(events), { status: "succeeded" });
+  assert.deepEqual(turnOutcome(events), {
+    status: "failed",
+    error: "这一轮只调了工具、没有给出回答，已安排自动续跑",
+  });
 });
 
 test("空回合判定：RUN_ERROR 优先于正文（哪怕已经吐了一半）", () => {

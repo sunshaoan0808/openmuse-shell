@@ -308,6 +308,9 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
   )
     return { status: "succeeded" };
   let produced = false;
+  // 只调了工具、没有一句正文：用户屏幕上什么都没得到，按失败处理并触发续跑。
+  // 工具调用本身不是「回答」——细节归任务/动态，前台只认看得见的话。
+  let spoke = false;
   for (const event of events) {
     if (event.type === "RUN_ERROR") {
       const message = event.message ?? event.error;
@@ -319,11 +322,13 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
       event.delta.trim()
     ) {
       produced = true;
+      spoke = true;
       continue;
     }
     if (event.type === "TOOL_CALL_START" || event.type === "TOOL_CALL_ARGS") produced = true;
   }
   if (!produced) return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑" };
+  if (!spoke) return { status: "failed", error: "这一轮只调了工具、没有给出回答，已安排自动续跑" };
   return { status: "succeeded" };
 }
 
