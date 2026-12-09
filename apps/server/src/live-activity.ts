@@ -31,6 +31,7 @@ const ACTIVITY_TEXT: Record<string, string> = {
   watch_page: "正在设置网页监控",
   create_goal: "正在定目标",
   remember_fact: "正在记下这条",
+  search_history: "正在翻聊天记录",
   agent_status: "正在看自己的状态",
   // 派活（任务引擎）用的工具
   set_plan: "正在排计划",

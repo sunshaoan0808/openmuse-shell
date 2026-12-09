@@ -119,6 +119,9 @@ test("工具的风险等级与改造前等价（有意变更逐条列明）", ()
     page_act: "sensitive",
     look_page: "safe",
     remember_fact: "moderate",
+    // 新增（2026-12-08）：读自己的历史对话，和 read_mail_thread 同级
+    search_history: "moderate",
+    read_memory_file: "moderate",
     git_commit: "moderate",
     git_push: "sensitive",
     workspace_list_files: "safe",

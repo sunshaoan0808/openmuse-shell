@@ -204,6 +204,17 @@ export interface SedimentDeps {
   complete?: (prompt: string) => Promise<{ text?: string; error?: string }>;
   /** 记忆日志出口；不传就不写日志（测试里省略，生产传 Store）。 */
   logSink?: MemoryLogWriter;
+  /**
+   * 这一轮的记忆的**出处**。Muse 的 claim 层每条都带来源：
+   * 记下它是从哪几条消息里抽出来的，以后能回答「这条凭什么这么记」。
+   */
+  source?: SedimentSource;
+}
+
+export interface SedimentSource {
+  threadId?: string | null;
+  messageIds?: string[];
+  at?: string;
 }
 
 export interface SedimentOutcome {
@@ -304,13 +315,18 @@ export async function sedimentTurnMemories(
     if (!plan.add.length && !plan.revise.length) return { ...nothing, skipped: "没有值得记的内容" };
 
     const added: SedimentOutcome["added"] = [];
+    const source = deps.source;
     for (const item of plan.add) {
       const result = await rememberMemory(store, owner, {
         id: memoryId(item),
         text: item,
         source: "自动沉淀",
-        createdAt: new Date().toISOString(),
+        createdAt: source?.at ?? new Date().toISOString(),
         temp: TEMP_WARM,
+        // 出处：哪一轮、哪几条消息里说的。缺了也不影响写入，只是不可追溯。
+        kind: "fact",
+        threadId: source?.threadId ?? null,
+        sourceMessageIds: source?.messageIds ?? [],
       });
       added.push({ text: result.memory.text, merged: result.action === "merged" });
       // 只给**真正新增**的那条记日志：`before` 空、`after` 只留 id —— 回滚时把这条删掉即可（§2.3）。
@@ -359,8 +375,19 @@ export async function sedimentTurnMemories(
         text: item.text,
         // 修正后仍是"用户刚确认过的事实"，所以重新计入温热
         temp: Math.max(typeof target.temp === "number" ? target.temp : TEMP_WARM, TEMP_WARM),
-        updatedAt: new Date().toISOString(),
+        updatedAt: source?.at ?? new Date().toISOString(),
         revisedFrom: target.text,
+        // 保留改写链：旧文本不丢，谁改的、什么时候、依据哪几条消息都留下。
+        revisions: [
+          ...(Array.isArray(target.revisions) ? (target.revisions as unknown[]) : []),
+          {
+            text: target.text,
+            at: target.updatedAt ?? target.createdAt ?? null,
+            sourceMessageIds: Array.isArray(target.sourceMessageIds) ? target.sourceMessageIds : [],
+          },
+        ],
+        threadId: source?.threadId ?? target.threadId ?? null,
+        sourceMessageIds: source?.messageIds ?? target.sourceMessageIds ?? [],
       });
       revised.push({ id: target.id, from: target.text, to: item.text });
       if (log) {

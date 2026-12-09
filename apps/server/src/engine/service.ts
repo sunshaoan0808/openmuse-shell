@@ -1349,7 +1349,9 @@ export class AgentService {
     // 沙箱之外还有电脑容器：模型常用 write_computer_file，文件落在那边的持久卷上
     const computerSalvaged = await this.salvageComputerFiles(owner, saved);
     if (computerSalvaged)
-      console.log(`[computer] 任务 ${saved.id.slice(0, 8)} 结束，${computerSalvaged} 个文件转成产物`);
+      console.log(
+        `[computer] 任务 ${saved.id.slice(0, 8)} 结束，${computerSalvaged} 个文件转成产物`,
+      );
     const task = await this.getTask(owner, saved.id);
     if (task.status === "succeeded") {
       await this.notify(

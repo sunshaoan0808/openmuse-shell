@@ -455,8 +455,39 @@ export async function executeModelTask(
   if (runError) throw new Error(runError);
   // 显式结果优先：模型自己要求审批或追问时，那是它的判断，不能被下面的兜底覆盖。
   if (outcome) return outcome;
-  // 已经产出完整答案却没有调 finish_task —— 这依然是完成，不能挂成"待我处理"。
-  // （之前这里一律落到 waiting_input，导致每个跑完的任务都堆进"待我处理"。）
+  // 收尾判据：不能把「我接下来要去取码」当成交付结果。
+  // 实测事故：注册任务 6 个计划步骤全被标成 succeeded，最后一轮只留下一行旁白
+  // 「验证码输入框已出现……现在从邮箱池取码。」，于是任务显示「做完了」、内容是一片空。
+  // 两个结构性信号：计划里还有没做完的步骤；最后一轮的话在讲下一步要做什么。
+  const pendingSteps = (task.plan ?? []).filter((step) => step.status !== "succeeded");
+  const tail = text.trim().slice(-100);
+  const narratesNextStep =
+    /(现在|接下来|马上|随后|接着|下一步|准备)[^。！？]{0,30}(取|查|做|看|跑|试|获取|收|填|点|打开|执行|继续)/.test(
+      tail,
+    );
+  const hasEvidence =
+    /https?:\/\/[^\s)）」]+/.test(text) || /(\/workspace|workspace\/)[^\s)）」]+/.test(text);
+  const substantial = text.trim().length >= 400;
+  // 只有「在讲下一步要做什么」才拦。计划步骤没更新不算证据（模型经常忘了标），
+  // 但一句话在讲「现在去取码」，那它就不是交付结果。
+  if (text.trim() && !narratesNextStep) {
+    return service.finish(task, ctx, text);
+  }
+  if (text.trim() && narratesNextStep && !hasEvidence && !substantial) {
+    // 只有进度旁白：如实挂成「还没做完」，让用户看到的是进度而不是完成。
+    return {
+      status: "waiting_input",
+      question: pendingSteps.length
+        ? `还没做完：${pendingSteps
+            .map((step) => step.title)
+            .slice(0, 3)
+            .join(
+              "、",
+            )}。最后一轮只说了「${text.trim().slice(0, 80)}」，没有可核验的结果。说「继续」我接着做。`
+        : `最后一轮只留下了进度说明：「${text.trim().slice(0, 80)}」，没有可核验的结果。说「继续」我接着做。`,
+      state: { ...task.state, lastUpdate: text },
+    };
+  }
   if (text.trim()) return service.finish(task, ctx, text);
   return {
     status: "waiting_input",

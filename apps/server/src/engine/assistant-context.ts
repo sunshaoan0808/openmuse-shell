@@ -13,6 +13,7 @@ import {
   type EmotionState,
   emotionPromptLine,
 } from "./emotion.ts";
+import { memoryIndexBlock } from "./memory-files.ts";
 import { extractTurnTexts } from "./memory-sediment.ts";
 import {
   applyTemperatureDecay,
@@ -220,7 +221,7 @@ export async function loadAssistantContext(
     // 放在角色/情绪/记忆之后，模型先知道"我是谁"，再知道"怎么说话"。
     zones: options.storyMode ? (options.zones ?? DEFAULT_STORY_ZONES) : null,
     // 顺序：角色 → 情绪 → 记忆 → 分区契约。
-    block: `${personaPromptBlock(persona)}${emotionLine ? `\n\n${emotionLine}` : ""}${memory.text}${
+    block: `${personaPromptBlock(persona)}${emotionLine ? `\n\n${emotionLine}` : ""}${memory.text}${memoryIndexBlock(memories)}${
       options.storyMode ? zoneInstructions(options.zones ?? DEFAULT_STORY_ZONES) : ""
     }`,
   };

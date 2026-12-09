@@ -48,6 +48,7 @@ import { getApprovalService, recordApprovalDecision } from "./engine/approval-st
 import { APPROVAL_MAX_LIMIT, type ApprovalRecord, isGrantScope } from "./engine/approvals.ts";
 import { advanceEmotionFromTurn } from "./engine/assistant-context.ts";
 import { DurableAgentRunner } from "./engine/durable-runner.ts";
+import { rebuildMemoryFiles } from "./engine/memory-files.ts";
 import { extractTurnTexts, sedimentTurnMemories } from "./engine/memory-sediment.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
@@ -1042,8 +1043,16 @@ export async function createApp(
         void sedimentTurnMemories(db, owner, turnTexts.userText, turnTexts.assistantText, {
           // 生产接线：把真实 store 交给沉淀侧的**可回滚日志**（`kind='memory-log'`）。
           logSink: db,
+          // 出处：这一轮产生的消息 id 与线程 —— 以后查「这条记忆凭什么这么记」能回到原话。
+          source: {
+            threadId: activeTurn.threadId,
+            messageIds: produced.map((message) => message.id).filter(Boolean),
+            at: now,
+          },
         }).then(
           (outcome) => {
+            // 记忆一变就重建档案文件（幂等，失败静默）：索引/按天/专题三份视图跟上库。
+            void rebuildMemoryFiles(db, owner).catch(() => {});
             if (outcome.added.length || outcome.revised.length) {
               console.log(
                 `[memory] 自动沉淀 owner=${owner}：新增 ${outcome.added.length} 条，` +
