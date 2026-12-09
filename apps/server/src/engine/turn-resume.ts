@@ -35,6 +35,8 @@ export interface StoredTurn {
   /** 由本模块维护：已续跑次数与最近一次时间 */
   resumeCount?: number;
   lastResumeAt?: number;
+  /** 这一轮写进会话的助手消息（失败轮是半截回答，续跑前要摘掉） */
+  producedMessageIds?: string[];
 }
 
 export interface ResumeDecision {
@@ -234,7 +236,7 @@ export async function scanUnfinishedTurns(
     const conversation = await deps.store
       .get<Conversation>(owner, "conversations", conversationRecordId(threadId))
       .catch(() => null);
-    const messages = (conversation?.messages ?? []) as Record<string, unknown>[];
+    let messages = (conversation?.messages ?? []) as Record<string, unknown>[];
 
     const decision = decideResume({ turn, unanswered: unansweredUserMessage(messages), now });
     if (!decision.resume) {
@@ -249,6 +251,20 @@ export async function scanUnfinishedTurns(
     } catch {
       result.skipped.push({ threadId, reason: "写续跑次数失败" });
       continue;
+    }
+
+    // 失败轮留下的半截回答要摘掉：续跑会生成一条新回答，
+    // 两条并排出现就是用户说的「回复两次」。
+    const partialIds = turn.producedMessageIds ?? [];
+    if (partialIds.length && conversation) {
+      const dead = new Set(partialIds);
+      const kept = messages.filter((message) => !dead.has(String(message.id)));
+      if (kept.length !== messages.length) {
+        await deps.store
+          .put(owner, "conversations", { ...conversation, messages: kept })
+          .catch(() => undefined);
+        messages = kept;
+      }
     }
 
     inFlight.add(key);

@@ -1051,7 +1051,16 @@ export async function createApp(
           await db.put(owner, "conversations", next);
           await ensureThread(owner, activeTurn.threadId, { messageCount: next.messages.length });
         }
-        await db.put(owner, "turns", finishTurn(activeTurn, { ...outcome, now }));
+        // 记下这一轮产出的助手消息：失败续跑时先摘掉这些半截回答，
+        // 否则同一问题会并排出现两条回复（用户看到的就是「回复两次」）。
+        const producedIds = produced
+          .filter((message) => message.role === "assistant" && String(message.content ?? "").trim())
+          .map((message) => message.id);
+        await db.put(
+          owner,
+          "turns",
+          finishTurn(activeTurn, { ...outcome, now, producedMessageIds: producedIds }),
+        );
         // 情绪推进：一轮结束后按角色光谱更新情感状态，下一轮注入时生效
         // （见 engine/emotion.ts）。放在后台这一支、失败只影响情绪本身——
         // 它绝不能拖垮这一轮的存储与回复。

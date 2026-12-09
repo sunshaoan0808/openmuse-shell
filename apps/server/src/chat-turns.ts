@@ -190,6 +190,8 @@ export type ChatTurn = {
   /** 这一轮是哪条用户消息触发的。客户端据此判断「服务端说的这一轮」是不是自己刚发的那条，
    *  避免拿上一轮的终态去收掉自己正在跑的流（那是「每次都要重试」的根因）。 */
   userMessageId?: string;
+  /** 这一轮写进会话的助手消息 id；失败续跑前要把这些半截回答摘掉，避免同一问题出现两条回复。 */
+  producedMessageIds?: string[];
 };
 
 export function newTurn(
@@ -209,13 +211,21 @@ export function newTurn(
 
 export function finishTurn(
   turn: ChatTurn,
-  outcome: { status: ChatTurn["status"]; error?: string; now: string },
+  outcome: {
+    status: ChatTurn["status"];
+    error?: string;
+    now: string;
+    producedMessageIds?: string[];
+  },
 ): ChatTurn {
   return {
     ...turn,
     status: outcome.status,
     error: outcome.error?.slice(0, 300),
     finishedAt: outcome.now,
+    ...(outcome.producedMessageIds?.length
+      ? { producedMessageIds: outcome.producedMessageIds }
+      : {}),
   };
 }
 
