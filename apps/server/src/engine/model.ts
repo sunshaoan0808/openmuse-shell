@@ -374,6 +374,8 @@ export async function executeModelTask(
     });
   let text = "";
   let runError: string | undefined;
+  // 整轮调过工具没有：一次都没调、还说了话，通常就是问答，别再用「继续」硬逼 5 轮。
+  let toolCalls = 0;
   // 把「跑一轮模型」抽出来：任务不再是一轮定生死。
   // 之前只要模型吐过文字就直接 finish()，于是「我这就去收验证码」这种进度汇报
   // 被当成完成 —— 实测 fish.audio 注册任务就这么假成功，一封信都没发出去。
@@ -381,13 +383,38 @@ export async function executeModelTask(
   // （实测连跑三轮都回到「我先从邮箱池开始」）。这里把上一轮的文字和指令都累积进来。
   const history: { id: string; role: "user" | "assistant"; content: string }[] = [];
   const runOnce = async (content: string) => {
+    // 上游偶发整轮失败（实测：网关回 451 empty body，紧接着同一请求就 200）。
+    // 之前一次 451 就把整个任务判死 —— 任务层面的重试只认 429/5xx。
+    // 这里做整轮重试：没有产出任何东西时才重试，最多三次。
+    const retryable =
+      /451|429|overloaded|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|empty body|maximum context|context length/i;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await attemptOnce(content);
+        return;
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        // 已经吐出正文就不再重试：重跑会把同一段话说两遍。
+        if (attempt === 3 || !retryable.test(message) || text.trim().length > 0) throw error;
+        await ctx.event("step", `上游失败，重试第 ${attempt} 次`, message.slice(0, 160));
+        await new Promise((resolve) => setTimeout(resolve, 1200 * attempt));
+      }
+    }
+    throw lastError;
+  };
+  const attemptOnce = async (content: string) => {
     text = "";
     runError = undefined;
     // 每轮新建 agent：复用一个实例时，后续轮次拿不到工具集，
     // 模型只写一句「我先去检查…」就结束（实测连续 5 轮全是纯文本）。
     const agent = makeAgent();
     const messages = [...history, { id: randomUUID(), role: "user" as const, content }];
-    history.push({ id: randomUUID(), role: "user", content });
+    // 整轮重试会把同一条指令再走一遍：已经记过就不再压第二次。
+    if (history.at(-1)?.content !== content) {
+      history.push({ id: randomUUID(), role: "user", content });
+    }
     const input: RunAgentInput = {
       threadId: task.id,
       runId: randomUUID(),
@@ -417,6 +444,7 @@ export async function executeModelTask(
               accumulator.push(event);
               if (event.type === EventType.RUN_ERROR && "message" in event)
                 runError = String(event.message);
+              if (event.type === EventType.TOOL_CALL_START) toolCalls += 1;
             },
             error: (error) => reject(error),
             complete: () => resolve(),
@@ -436,7 +464,8 @@ export async function executeModelTask(
   );
 
   // 没调 finish_task、计划还有没做完的步骤、文字又像一句进度 —— 续跑，别停下。
-  for (let round = 1; round <= 5 && !outcome; round += 1) {
+  // 但它整场一次工具都没调、又说了话，那就是问答式回答，强行续跑只会把同一句话重说五遍。
+  for (let round = 1; round <= 5 && !outcome && toolCalls > 0; round += 1) {
     const pending = (task.plan ?? []).filter((step) => step.status !== "succeeded");
     const looksUnfinished = pending.length > 0 || text.trim().length < 400;
     if (!looksUnfinished) break;

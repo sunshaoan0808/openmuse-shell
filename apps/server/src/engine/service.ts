@@ -97,6 +97,24 @@ export class AgentService {
     if (this.refreshing) return;
     this.refreshing = true;
     try {
+      // 电脑命令是审计流水，每条带着 stdout（可能几十 KB）。之前没有保留策略，
+      // 三个月攒到 5.5 万条 / 6.1GB，`db.list` 一次全读进内存直接把进程 OOM 掉。
+      // 每个 owner 只留最近 300 条。
+      const byOwner = new Map<string, { id: string; updatedAt?: string }[]>();
+      for (const { owner, value } of await this.db.scan<{ id: string; updatedAt?: string }>(
+        "computer-commands",
+      )) {
+        const list = byOwner.get(owner) ?? [];
+        list.push(value);
+        byOwner.set(owner, list);
+      }
+      for (const [owner, list] of byOwner) {
+        if (list.length <= 300) continue;
+        const stale = list
+          .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
+          .slice(300);
+        for (const command of stale) await this.db.remove(owner, "computer-commands", command.id);
+      }
       // Recover publications if the process exited after committing an outcome.
       for (const { owner, value } of await this.db.scan<AgentTask>("tasks"))
         await this.publishOutcome(owner, value);
@@ -1250,6 +1268,9 @@ export class AgentService {
    */
   private async salvageComputerFiles(owner: string, task: AgentTask): Promise<number> {
     if (!this.config.computerEnabled) return 0;
+    // 维护每分钟对每个任务重跑一次收尾。没有幂等标记时，已结束的任务会被反复扫：
+    // 每次把 8~10 个文件 base64 读进内存、重复建产物（CONFLICT），重启后直接 OOM。
+    if (task.state?.computerSalvaged) return 0;
     try {
       const since = Math.floor(Date.parse(task.createdAt) / 1000) - 5;
       const script = [
@@ -1308,7 +1329,10 @@ export class AgentService {
         "tasks",
         task.id,
         {},
-        { artifactIds: [...new Set([...(task.artifactIds ?? []), ...ids])] },
+        {
+          artifactIds: [...new Set([...(task.artifactIds ?? []), ...ids])],
+          state: { ...task.state, computerSalvaged: true },
+        },
       );
       return ids.length;
     } catch (error) {

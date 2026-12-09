@@ -24,11 +24,25 @@ const TEXT_EVENTS = new Set(["TEXT_MESSAGE_CHUNK", "TEXT_MESSAGE_CONTENT"]);
 
 export class TextAccumulator {
   private buffer = "";
+  /** 单轮正文上限：网关偶发重放同一段增量，累计成几 GB 直接把进程 OOM 掉。 */
+  static readonly MAX_CHARS = 400_000;
+  private capped = false;
 
   /** 喂一个事件；只有正文事件会有副作用。 */
   push(event: RunEventLike): void {
     if (!event.type || !TEXT_EVENTS.has(event.type)) return;
-    if (typeof event.delta === "string") this.buffer += event.delta;
+    if (typeof event.delta !== "string") return;
+    if (this.capped) return;
+    if (this.buffer.length + event.delta.length > TextAccumulator.MAX_CHARS) {
+      this.capped = true;
+      console.error({
+        context: { phase: "text-accumulator" },
+        reason: "text capped",
+        at: this.buffer.length,
+      });
+      return;
+    }
+    this.buffer += event.delta;
   }
 
   get text(): string {
@@ -37,6 +51,7 @@ export class TextAccumulator {
 
   reset(): void {
     this.buffer = "";
+    this.capped = false;
   }
 }
 
