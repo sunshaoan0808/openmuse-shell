@@ -2322,7 +2322,7 @@ export function ChatScreen({
               <ImagePlus size={21} strokeWidth={1.7} color={colors.text} />
             </Pressable>
             <TextInput
-              accessibilityLabel="给 OpenMuse 发消息"
+              accessibilityLabel="输入消息"
               value={draft}
               onChangeText={setDraft}
               maxLength={MAX_MESSAGE_CHARS}
