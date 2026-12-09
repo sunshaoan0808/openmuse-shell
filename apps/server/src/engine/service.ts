@@ -849,6 +849,71 @@ export class AgentService {
           createdAt: date(),
         } satisfies Idea);
       }
+    // 日程前 48 小时：把「要不要提前准备」变成一张可执行的卡片。
+    // Muse 的灵感卡从连接器长出来（connectionIds），我们从日历长。
+    const nowMs = Date.now();
+    const when = (iso: string) =>
+      new Date(iso).toLocaleString("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    const soon = (w.events ?? [])
+      .filter((event) => {
+        const start = Date.parse(event.start);
+        return Number.isFinite(start) && start > nowMs && start < nowMs + 48 * 3600_000;
+      })
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+      .slice(0, 3);
+    for (const event of soon) {
+      await this.upsertIdea(owner, {
+        id: hash(`prep:${event.id}:${event.start}`),
+        title: `「${event.title}」之前，我可以先备好材料`,
+        reason: `${when(event.start)} 有日程。我可以翻一遍相关邮件和资料，列一份准备清单，缺的信息先问你。`,
+        evidence: [
+          {
+            id: event.id,
+            kind: "user",
+            title: event.title,
+            excerpt: `${when(event.start)}${event.location ? ` · ${event.location}` : ""}`,
+          },
+        ],
+        prompt: `为即将到来的日程「${event.title}」（${when(event.start)} 开始${
+          event.location ? `，地点 ${event.location}` : ""
+        }）做准备：翻相关邮件和资料，列一份准备清单；缺的关键信息先问我。`,
+        kind: "agent",
+        input: { eventId: event.id },
+        status: "new",
+        createdAt: date(),
+      } satisfies Idea);
+    }
+
+    // 目标停了一周：目标页只有里程碑，停着没人发现。给一张「接着推」的卡片。
+    const allTasksForGoal = await this.db.list<AgentTask>(owner, "tasks");
+    for (const goal of await this.db.list<Goal>(owner, "goals")) {
+      if (goal.status !== "active") continue;
+      const touched = allTasksForGoal
+        .filter((task) => task.goalId === goal.id)
+        .map((task) => Date.parse(task.updatedAt))
+        .filter((value) => Number.isFinite(value));
+      const last = touched.length ? Math.max(...touched) : Date.parse(goal.createdAt);
+      if (!Number.isFinite(last) || nowMs - last < 7 * 86400_000) continue;
+      const days = Math.round((nowMs - last) / 86400_000);
+      await this.upsertIdea(owner, {
+        id: hash(`stalled:${goal.id}:${new Date(last).toISOString().slice(0, 10)}`),
+        title: `「${goal.title}」停了 ${days} 天，接着推？`,
+        reason: "这个目标一周没有新动作。我可以先看它卡在哪，再给你一个具体的下一步。",
+        evidence: [{ id: goal.id, kind: "user", title: goal.title, excerpt: goal.description }],
+        prompt: `目标「${goal.title}」已经 ${days} 天没有推进。看一下现有任务和里程碑，判断卡在哪，给出一个具体的下一步并直接开始做；需要我拍板的地方先问我。`,
+        kind: "agent",
+        input: { goalId: goal.id },
+        status: "new",
+        createdAt: date(),
+      } satisfies Idea);
+    }
+
     // 反馈回流（照 Muse 的 IdeaFeedback）：用户点过踩的方向不再推荐；
     // 点过赞的不动 —— 那是他自己认可过的，别替他撤。
     const rated = await this.db.list<Idea>(owner, "ideas");

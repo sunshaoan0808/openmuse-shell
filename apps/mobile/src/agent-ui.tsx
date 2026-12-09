@@ -1973,6 +1973,11 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const done = goal.milestones.filter((item) => item.done).length;
+  // 这个目标名下的任务（新的在前）——里程碑之外，真正做过什么在这里。
+  const goalTasks = (data?.tasks ?? [])
+    .filter((task) => task.goalId === goal.id)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 8);
   async function update(body: unknown) {
     setBusy(true);
     setError("");
@@ -2030,6 +2035,47 @@ function GoalCard({ goal, onOpenTask }: { goal: Goal; onOpenTask?: () => void })
           }}
         />
       ))}
+      {/* 照 Muse 的 ActivityGoalAction：目标底下是动作流，不是一列手填的勾 */}
+      {goalTasks.length > 0 && (
+        <View style={{ gap: 2 }}>
+          <Text style={[s.small, { marginBottom: 2 }]}>执行记录 · {goalTasks.length}</Text>
+          {goalTasks.map((task) => (
+            <Pressable
+              key={task.id}
+              accessibilityRole="button"
+              accessibilityLabel={`打开任务 ${task.title}`}
+              onPress={() => open({ type: "task", taskId: task.id })}
+              style={[s.row, { gap: 10, paddingVertical: 9 }]}
+            >
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor:
+                    task.status === "succeeded"
+                      ? colors.green
+                      : task.status === "failed"
+                        ? colors.danger
+                        : task.status === "running"
+                          ? colors.sky
+                          : colors.muted,
+                }}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text numberOfLines={1} style={s.text}>
+                  {task.title}
+                </Text>
+                <Text numberOfLines={1} style={s.small}>
+                  {statusLabel(task.status)} ·{" "}
+                  {resultSummary(task.result || task.error || task.lastStep?.title || "")}
+                </Text>
+              </View>
+              <ChevronRight size={16} color="#A3A6A8" />
+            </Pressable>
+          ))}
+        </View>
+      )}
       <ErrorNotice error={error} />
       <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
         <Button
