@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
 import type {
@@ -72,7 +72,13 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
       if (result.length <= SLIM_CONTENT_CHARS) return task;
       return { ...task, result: `${result.slice(0, SLIM_CONTENT_CHARS)}…`, __slim: true };
     });
-    return c.json({ ...snapshot, artifacts, tasks, live });
+    // ETag：内容没变就回 304。手机上轮询最贵的是「下载 + JSON.parse + 重渲染」，
+    // 304 让空闲时的这三笔开销全部归零（只有 live 变了才会重新下发）。
+    const body = JSON.stringify({ ...snapshot, artifacts, tasks, live });
+    const tag = `"${createHash("sha1").update(body).digest("hex")}"`;
+    if (c.req.header("if-none-match") === tag) return c.body(null, 304);
+    c.header("ETag", tag);
+    return c.body(body, 200, { "content-type": "application/json; charset=utf-8" });
   });
   // 产物详情：轮询拿不到正文时按 id 单独取（点开文件才付这份流量）
   app.get("/artifacts/:id", async (c) => {

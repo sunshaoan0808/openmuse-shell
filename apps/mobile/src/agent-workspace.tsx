@@ -58,12 +58,21 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
   const [runPhase, setRunPhase] = useState("");
   const [error, setError] = useState("");
   const requestVersion = useRef(0);
+  // 上次快照的 ETag：服务端没变就回 304，连解析和重渲染都省掉
+  const etag = useRef("");
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
       // 轮询拿精简快照：产物正文不在每次轮询里搬（默认快照 5.9MB，slim 后 ~0.9MB）。
       // 正文在打开产物时按 id 单独取。
-      const next = await api.request<AgentWorkspace>("/api/agent?slim=1");
+      const next = await api.request<AgentWorkspace>("/api/agent?slim=1", undefined, undefined, {
+        headers: etag.current ? { "If-None-Match": etag.current } : undefined,
+        onHeaders: (headers) => {
+          const value = headers.get("etag");
+          if (value) etag.current = value;
+        },
+      });
+      if (!next) return; // 304：没变化，不 setData、不重渲染
       if (version === requestVersion.current) {
         // 后台刷新标成「非紧急」：用户点通知/任务时 React 先处理点击，
         // 不会让一份轮询结果把这下按住（这是「点一下等一秒」的另一半原因）。

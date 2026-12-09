@@ -116,7 +116,13 @@ export class MuseApi {
     path: string,
     body?: unknown,
     method?: string,
-    options?: { idempotencyKey?: string; timeoutMs?: number },
+    options?: {
+      idempotencyKey?: string;
+      timeoutMs?: number;
+      headers?: Record<string, string>;
+      /** 读响应头（轮询要存 ETag，下次带上 If-None-Match）。 */
+      onHeaders?: (headers: Headers) => void;
+    },
   ): Promise<T> {
     const verb = method ?? (body === undefined ? "GET" : "POST");
     const url = `${apiUrl()}${path}`;
@@ -142,6 +148,7 @@ export class MuseApi {
           method: verb,
           headers: {
             Authorization: `Bearer ${this.token}`,
+            ...(options?.headers ?? {}),
             ...(options?.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
             ...(body === undefined || body instanceof FormData
               ? {}
@@ -169,6 +176,9 @@ export class MuseApi {
           ? error
           : Object.assign(new Error(String(error)), { transient: false });
       }
+      options?.onHeaders?.(response.headers);
+      // 304：服务端说「和上次一样」。没有正文，也不该让调用方以为是空数据。
+      if (response.status === 304) return undefined as T;
       const payload = await response.json();
       if (!response.ok) {
         const message =
