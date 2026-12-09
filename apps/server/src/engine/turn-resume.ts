@@ -20,7 +20,7 @@ import { conversationRecordId } from "../threads.ts";
 /** 同一轮最多续跑几次（避免模型/配置坏了导致无限重跑）。 */
 export const MAX_RESUME_ATTEMPTS = 2;
 /** 两次续跑之间的最小间隔。 */
-export const MIN_RESUME_INTERVAL_MS = 30_000;
+export const MIN_RESUME_INTERVAL_MS = 5_000;
 /** 巡检周期。 */
 export const RESUME_SCAN_INTERVAL_MS = 60_000;
 /** 自请求的超时（消费 SSE 的最大时长）。 */

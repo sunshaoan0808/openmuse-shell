@@ -329,7 +329,16 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
     }
     if (event.type === "TOOL_CALL_START" || event.type === "TOOL_CALL_ARGS") produced = true;
   }
-  if (!produced) return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑" };
+  if (!produced) {
+    // 零事件的一轮：把事件类型和数量打出来，便于分辨「客户端断开」还是「上游空流」。
+    console.error({
+      context: { phase: "turn-outcome" },
+      reason: "empty-run",
+      events: events.length,
+      types: [...new Set(events.map((event) => event.type))].join(","),
+    });
+    return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑" };
+  }
   // 流提前收尾会把半句话当答案存下来（实测一条回答停在「**这类」）。
   // 判据：中文为主的回答、超过 120 字、末尾不是任何收尾标点 —— 按失败重来，
   // 否则用户看到的是一段断掉的话，而界面显示「已完成」。

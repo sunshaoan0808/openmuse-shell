@@ -761,6 +761,8 @@ export function ChatScreen({
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const runLock = useRef(false);
+  // 本轮开始时间：服务端记录可能落后一格，靠它区分「上一轮的旧终态」和「本轮的终态」。
+  const runStartedAt = useRef(0);
   // 已经乐观上屏的消息 id：run() 里不再重复 addMessage
   const optimistic = useRef<Set<string>>(new Set());
   const [saveError, setSaveError] = useState("");
@@ -938,7 +940,15 @@ export function ChatScreen({
     // 自己的发送还挂在半路（runLock）：那是真的在发，别插队
     if (runLock.current) return false;
     if (!agent.isRunning) return true;
+    // 刚发出去不到 8 秒的运行不可能「僵死」；此时去 stop 只会杀掉正在生成的那一轮。
+    if (Date.now() - runStartedAt.current < 8_000) return false;
     const result = await syncConversation().catch(() => null);
+    // 服务端最新一轮若比本轮开始还早，那是上一轮的终态记录（本轮还没落库），
+    // 拿它判定「服务端已结束」就会立刻 stop 掉自己刚发的这一轮 —— 实测 6 秒被杀、
+    // 界面报「重试」，第二次才出结果。
+    const startedRaw = (result?.turn as { startedAt?: string } | null)?.startedAt;
+    const turnStartedAt = startedRaw ? Date.parse(startedRaw) : 0;
+    if (turnStartedAt && turnStartedAt < runStartedAt.current - 500) return false;
     // 判据与看门狗同一个纯函数：客户端说在跑 + 服务端已终态 → 该收回
     if (!shouldReclaimRun(agent.isRunning, result?.turn?.status)) return false;
     try {
@@ -958,12 +968,30 @@ export function ChatScreen({
       if (!loaded || !isReady) throw new QueueBusyError();
       if (!(await releaseStaleRun())) throw new QueueBusyError();
       runLock.current = true;
+      runStartedAt.current = Date.now();
       setBusy(true);
       setError("");
       // 点发送时已经上屏（见 enqueue）；这里只在没有乐观上屏时补一次
       if (message && !optimistic.current.has(message.id))
         agent.addMessage({ id: message.id, role: "user", content: message.text });
       try {
+        // 发出前把历史收敛成「只有 user / 有正文的 assistant」。
+        // agent.messages 里攒着 tool 消息与空正文的中间轮次，原样发给服务端会被
+        // AG-UI 拒掉：这一轮零事件 → 界面显示重试，第二次才出结果。
+        // 服务端续跑路径本来就做同样的收敛（toAgUiMessages），这里对齐。
+        const keep = agent.messages.filter(
+          (item) =>
+            item.role === "user" ||
+            (item.role === "assistant" && String(item.content ?? "").trim().length > 0),
+        );
+        if (keep.length !== agent.messages.length)
+          agent.setMessages(
+            keep.map((item) => ({
+              id: item.id,
+              role: item.role,
+              content: String(item.content ?? ""),
+            })) as never,
+          );
         await runConversationTurn(
           agentId,
           () => copilotkit.runAgent({ agent }),
