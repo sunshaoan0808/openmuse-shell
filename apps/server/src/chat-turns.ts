@@ -165,10 +165,18 @@ export type ChatTurn = {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  /** 这一轮是哪条用户消息触发的。客户端据此判断「服务端说的这一轮」是不是自己刚发的那条，
+   *  避免拿上一轮的终态去收掉自己正在跑的流（那是「每次都要重试」的根因）。 */
+  userMessageId?: string;
 };
 
-export function newTurn(id: string, threadId: string, now: string): ChatTurn {
-  return { id, threadId, status: "running", startedAt: now };
+export function newTurn(
+  id: string,
+  threadId: string,
+  now: string,
+  userMessageId?: string,
+): ChatTurn {
+  return { id, threadId, status: "running", startedAt: now, ...(userMessageId ? { userMessageId } : {}) };
 }
 
 export function finishTurn(

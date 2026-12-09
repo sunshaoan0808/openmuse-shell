@@ -763,6 +763,10 @@ export function ChatScreen({
   const runLock = useRef(false);
   // 本轮开始时间：服务端记录可能落后一格，靠它区分「上一轮的旧终态」和「本轮的终态」。
   const runStartedAt = useRef(0);
+  // 本轮对应的用户消息 id：服务端 turn 上也记了同一个 id，用它精确对账。
+  const currentRunMessageId = useRef("");
+  // 流断了但服务端还在跑：界面显示「重连中」，不去判失败。
+  const [reconnecting, setReconnecting] = useState(false);
   // 已经乐观上屏的消息 id：run() 里不再重复 addMessage
   const optimistic = useRef<Set<string>>(new Set());
   const [saveError, setSaveError] = useState("");
@@ -946,6 +950,15 @@ export function ChatScreen({
     // 服务端最新一轮若比本轮开始还早，那是上一轮的终态记录（本轮还没落库），
     // 拿它判定「服务端已结束」就会立刻 stop 掉自己刚发的这一轮 —— 实测 6 秒被杀、
     // 界面报「重试」，第二次才出结果。
+    // Muse 的做法：流归服务端，客户端只重新挂上去，不主动杀。
+    // 服务端这一轮如果就是当前这条消息、状态还是 running —— 那是真在跑，绝不动它。
+    const owned = result?.turn as { status?: string; userMessageId?: string } | null;
+    if (
+      owned?.userMessageId &&
+      owned.userMessageId === currentRunMessageId.current &&
+      owned.status === "running"
+    )
+      return false;
     const startedRaw = (result?.turn as { startedAt?: string } | null)?.startedAt;
     const turnStartedAt = startedRaw ? Date.parse(startedRaw) : 0;
     if (turnStartedAt && turnStartedAt < runStartedAt.current - 500) return false;
@@ -959,6 +972,29 @@ export function ChatScreen({
     }
     return true;
   }, [agent, copilotkit, syncConversation]);
+  /**
+   * 断流后等答案：每 2 秒按游标补拉一次，最多 90 秒。
+   * 只要拿到助手消息，或服务端把这一轮标成终态，就认为「这一轮有结果了」。
+   */
+  const waitForServerAnswer = useCallback(
+    async (messageId?: string) => {
+      for (let attempt = 0; attempt < 45; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const result = await syncConversation().catch(() => null);
+        if (!result) continue;
+        if ((result.messages ?? []).some((item) => item.role === "assistant")) return true;
+        const turn = result.turn as { status?: string; userMessageId?: string } | null;
+        if (
+          turn?.status &&
+          turn.status !== "running" &&
+          (!messageId || !turn.userMessageId || turn.userMessageId === messageId)
+        )
+          return true;
+      }
+      return false;
+    },
+    [syncConversation],
+  );
   const run = useCallback(
     async (message?: QueuedMessage) => {
       // 「能不能发」不再由客户端某个状态一票否决：
@@ -969,6 +1005,7 @@ export function ChatScreen({
       if (!(await releaseStaleRun())) throw new QueueBusyError();
       runLock.current = true;
       runStartedAt.current = Date.now();
+      currentRunMessageId.current = message?.id ?? "";
       setBusy(true);
       setError("");
       // 点发送时已经上屏（见 enqueue）；这里只在没有乐观上屏时补一次
@@ -1000,6 +1037,16 @@ export function ChatScreen({
         await Promise.all([refresh(), refreshAgent()]);
         // 这一轮的服务端副本此刻可能还在写，拉不到也没关系：下次打开时游标会补上
         await syncConversation().catch(() => {});
+      } catch (error) {
+        // 照 Muse：断线是状态，不是失败。服务端那一支还在写，按游标把答案补回来。
+        const text = error instanceof Error ? error.message : String(error);
+        if (/network|abort|fetch|timeout|中断|超时/i.test(text)) {
+          setReconnecting(true);
+          const recovered = await waitForServerAnswer(message?.id);
+          setReconnecting(false);
+          if (recovered) return;
+        }
+        throw error;
       } finally {
         try {
           await saveHistory();
@@ -1780,11 +1827,13 @@ export function ChatScreen({
           {/* 相位说人话：思考期不再沉默（对标 Muse 的 THINKING/TYPING/USING_TOOL 三段） */}
           <View style={{ gap: 2, flexShrink: 1 }}>
             <Text style={s.text}>
-              {phase === "USING_TOOL" && inFlight
-                ? `${actionEmoji(inFlight.name)} ${agentActionLabel(inFlight.name)}`
-                : phase === "TYPING"
-                  ? `💬 ${agentPhaseLabel(phase)}`
-                  : `🤔 ${agentPhaseLabel(phase)}`}
+              {reconnecting
+                ? "📡 连接中断，正在重连…"
+                : phase === "USING_TOOL" && inFlight
+                  ? `${actionEmoji(inFlight.name)} ${agentActionLabel(inFlight.name)}`
+                  : phase === "TYPING"
+                    ? `💬 ${agentPhaseLabel(phase)}`
+                    : `🤔 ${agentPhaseLabel(phase)}`}
             </Text>
             {phase === "USING_TOOL" && inFlight && !!inFlight.detail && (
               <Text style={s.small} numberOfLines={1}>

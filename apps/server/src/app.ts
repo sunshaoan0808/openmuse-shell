@@ -976,7 +976,18 @@ export async function createApp(
       // 这样侧会话会自己出现在列表里，历史也不依赖 App 主动保存。
       // 一轮对话独立成 turn 记录：即便客户端断开，下面的后台分支也会把回复写进会话
       if (threadId && runId) {
-        turn = newTurn(runId, threadId, new Date().toISOString());
+        // 记下这一轮由哪条用户消息触发：客户端要靠它对账，别拿上一轮的终态收掉自己
+        const lastUserMessageId = [...(messages ?? [])]
+          .reverse()
+          .find((message) => (message as { role?: string }).role === "user") as
+          | { id?: string }
+          | undefined;
+        turn = newTurn(
+          runId,
+          threadId,
+          new Date().toISOString(),
+          typeof lastUserMessageId?.id === "string" ? lastUserMessageId.id : undefined,
+        );
         await db.put(c.get("owner"), "turns", turn);
       }
       if (threadId && !intelligence) {

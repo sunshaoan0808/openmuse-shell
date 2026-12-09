@@ -316,3 +316,11 @@ test("正常收尾的中文长回答仍是 succeeded", () => {
   const events = [{ type: "TEXT_MESSAGE_CONTENT", delta: body }] as never;
   assert.equal(turnOutcome(events).status, "succeeded");
 });
+
+test("turn 记录带上触发它的用户消息 id（客户端靠它对账）", () => {
+  const turn = newTurn("t1", "thread", "2026-12-09T00:00:00.000Z", "user-42");
+  assert.equal(turn.userMessageId, "user-42");
+  assert.equal(turn.status, "running");
+  // 不传就保持 undefined，老记录不受影响
+  assert.equal(newTurn("t2", "thread", "2026-12-09T00:00:00.000Z").userMessageId, undefined);
+});
