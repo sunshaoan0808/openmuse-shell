@@ -94,7 +94,8 @@ export function makeRuntime(
                 },
                 contextBlock,
                 // 聊天只做几步能答完的事；到上限转后台任务（见 mastra-engine 的 stepLimitNote）
-                { storyMode, maxSteps: 4 },
+                // 4 步实测太紧：一句「再说一遍刚才的笑话」也撞上限，被甩去后台跑成任务。
+                { storyMode, maxSteps: 8 },
               );
               if (!mastra)
                 throw new Error(

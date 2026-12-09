@@ -307,6 +307,16 @@ export function createMastraChatAgent(
         // 走到步数上限还没收尾 = 这不是「几句能答完」的事。转成后台任务，
         // 由 worker 继续做（它能跑很久、能在 App 关掉后继续）。
         const ask = lastUserText((input as { messages?: unknown[] }).messages ?? []) ?? "";
+        // 把最近几句对话一起带过去：只给一句「再说一遍刚才的笑话」，
+        // 后台任务不知道「刚才」指什么，实测会跑去读邮件。
+        const recent = (
+          (input as { messages?: { role?: string; content?: unknown }[] }).messages ?? []
+        )
+          .slice(-6)
+          .map(
+            (message) => `${message.role ?? "?"}: ${String(message.content ?? "").slice(0, 400)}`,
+          )
+          .join("\n");
         // 只带最近几条、每条截断，总量压在 4K 字符内（任务 prompt 上限 12K）
         let notes = "";
         for (const item of gathered.slice(-6)) {
@@ -321,6 +331,7 @@ export function createMastraChatAgent(
               kind: "agent",
               prompt:
                 `${ask}\n\n（这一轮已经在聊天里试了 ${steps} 步还没做完，接下来把它做完。）` +
+                (recent ? `\n\n最近对话（上下文）：\n${recent.slice(0, 2000)}` : "") +
                 (notes
                   ? `\n\n以下是那几步里已经拿到的资料，可直接使用，不要重复查：\n${notes}`
                   : ""),
