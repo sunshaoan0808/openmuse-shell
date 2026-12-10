@@ -17,6 +17,10 @@ export const CHAT_CORE_TOOLS = [
   "search_web",
   "read_pages",
   "browse_web",
+  // 浏览器的「看 + 动手」是一对，必须同时常驻：
+  // 只给 browse_web（读正文）时，模型读不到结果就放弃改去搜网页了（实测）。
+  "page_elements",
+  "page_act",
   "search_mail",
   "read_mail_thread",
   "pool_mail",

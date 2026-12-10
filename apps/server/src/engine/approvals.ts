@@ -328,7 +328,8 @@ export function pendingApprovalMessage(name: string, reason: string): string {
   return (
     `Sentinel 拦下了「${name}」并已登记待审批：${reason}。` +
     `Do not retry the same call——已经通知用户，请把这件事直接告诉用户，别自己反复重试；` +
-    `用户批准之后，同一个调用（同样的工具、同样的参数、同一个会话）会直接成功。`
+    `用户批准之后，同一个调用（同样的工具、同样的参数、同一个会话）会直接成功。` +
+    `如果这是浏览器/连续操作类任务，请让用户批准时选「今天」或「永久」，否则每点一下都会再弹一次。`
   );
 }
 

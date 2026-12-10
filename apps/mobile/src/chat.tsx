@@ -47,7 +47,7 @@ import type { ActionProposal } from "../../../packages/domain/src";
 import { DEFAULT_STORY_ZONES } from "../../../packages/domain/src/story-zones";
 import { orderByTurn } from "../../../packages/domain/src/turn-order";
 import { useAgentPhase, useAgentWorkspace } from "./agent-workspace";
-import { humanizeNetworkError } from "./api";
+import { apiUrl, humanizeNetworkError } from "./api";
 import { AssistantResponse } from "./assistant-response";
 import { BrowserActionCard } from "./browser-action-card";
 import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
@@ -89,6 +89,7 @@ import { type HeroRect, usePressScale, usePulse } from "./motion";
 import { RECLAIM_GRACE_MS, shouldReclaimRun } from "./run-watchdog";
 import { RunningTasks } from "./running-tasks";
 import { SearchToolCard } from "./search-tool-card";
+import { speakText } from "./speak";
 import { useSpeechInput } from "./speech";
 import { SavedDocumentCard, TaskThreadCard } from "./thread-artifacts";
 import { type Selection, useMuseThread } from "./threads";
@@ -516,6 +517,7 @@ function MessageActionsModal({
   onShare,
   onReact,
   onUnsend,
+  onSpeak,
 }: {
   target: { id: string; role: string; text: string };
   onClose: () => void;
@@ -524,6 +526,7 @@ function MessageActionsModal({
   onShare: (text: string) => void;
   onReact: (messageId: string) => void;
   onUnsend: (messageId: string) => void;
+  onSpeak: (text: string) => void;
 }) {
   const items: { key: string; label: string; hint?: string; danger?: boolean; run: () => void }[] =
     [
@@ -538,7 +541,15 @@ function MessageActionsModal({
     ];
   if (target.role === "user")
     items.push({ key: "resend", label: "再次发送", run: () => onResend(target.text) });
-  else
+  else {
+    items.push({
+      key: "speak",
+      label: "朗读",
+      run: () => {
+        onClose();
+        onSpeak(target.text);
+      },
+    });
     items.push({
       key: "share",
       label: "分享为文本",
@@ -547,6 +558,7 @@ function MessageActionsModal({
         onShare(target.text);
       },
     });
+  }
   items.push({ key: "react", label: "回应…", run: () => onReact(target.id) });
   if (target.role === "user")
     items.push({
@@ -2066,6 +2078,17 @@ export function ChatScreen({
             onShare={(text) => {
               setActionsFor(null);
               shareMessageText(text);
+            }}
+            onSpeak={(text) => {
+              setActionsFor(null);
+              void speakText({ apiUrl: apiUrl(), token: api.token, text })
+                .then((result) => {
+                  if (result.truncated)
+                    setError(`只朗读了前 ${result.spoken} 字（一次最多 1200 字）`);
+                })
+                .catch((error: unknown) =>
+                  setError(error instanceof Error ? error.message : "朗读失败"),
+                );
             }}
             onReact={openReactionPicker}
             onUnsend={(id) => {

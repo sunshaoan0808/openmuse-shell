@@ -19,6 +19,7 @@
     "@copilotkit/react-native": "1.70.1",
     "@expo/metro-runtime": "~6.1.2",
     "expo": "~54.0.0",
+    "expo-audio": "^58.0.12",
     "expo-blur": "~15.0.8",
     "expo-camera": "~17.0.10",
     "expo-clipboard": "~8.0.8",

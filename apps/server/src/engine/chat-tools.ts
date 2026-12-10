@@ -23,8 +23,8 @@ import { rememberMemory } from "./memory-dedupe.ts";
 import { readMemoryFile } from "./memory-files.ts";
 import { TEMP_WARM } from "./memory-temperature.ts";
 import type { AgentService } from "./service.ts";
-import type { NeutralTool } from "./tool-kit.ts";
 import { hostFromUrl } from "./targets.ts";
+import type { NeutralTool } from "./tool-kit.ts";
 
 /**
  * 聊天 agent 的工具集（中性描述符，与框架无关）。
@@ -564,7 +564,7 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
       name: "page_elements",
       action: "read_only",
       description:
-        "在聊天浏览器里打开（或复用）一个页面，并列出页面上**看得见、点得动**的元素：编号 ref、角色、名字、输入框当前值、是否勾选/禁用。要点击、填表、翻页、登录、筛选这类交互时先用它；按钮/输入框/下拉这些文字读不出来的东西也靠它。只是想读懂页面内容（文章、列表、数据）不要为读文字调这个。省略 url 用当前页面。ref 只对**这一次快照**有效：页面变了（点了链接、提交了表单、异步刷新）就要重新调一次，不要拿旧 ref 继续操作。",
+        "在聊天浏览器里打开（或复用）一个页面，一次返回两样东西：页面正文摘要（约 1.5k 字，够判断这是什么页、结果在哪）与可交互元素（ref / role / 名字 / 输入框当前值 / 是否勾选、禁用、在视口内）。要点击、填表、翻页、登录、筛选时先用它；读完直接用 page_act 动手，不必再调别的工具看内容。元素最多 80 个，输入框和按钮排在链接前面；inView: false 的元素先 scroll 再点，否则会点到看不见的位置。ref 只在这一次返回里有效——页面一变（弹窗、跳转、异步渲染）就重新读一次。",
       parameters: z.object({
         url: z.url().max(4096).optional().describe("要打开的页面地址；省略则用当前页面"),
       }),
@@ -583,7 +583,7 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
       action: "external_write",
       outward: true,
       description:
-        "对页面元素执行一次动作并返回动作后的页面状态与元素列表。ref 用读取元素时给出的编号。ref 会随页面变化而失效：连续操作时用 click_text（按可见文字点）比记 ref 稳。常用组合：fill 输入框 → click_text 提交按钮；wait_text 等「验证码已发送」这类提示出现；click 打开链接/按钮；select 选下拉项；scroll 看下面内容；back 回上一页。ref 失效（页面变了）就重新读一次元素。用户能看到这些操作，做完要如实说明实际发生了什么。",
+        "对页面执行一次动作，并返回动作后的页面：url、标题、正文摘要、元素列表，以及 changed（url/标题有没有变）。动作怎么选：有 ref 用 click/fill；弹窗重绘后 ref 会失效，改用 click_text（按可见文字点）；表单填完用 press Enter 或点提交按钮。点完先看返回的 changed 与正文：changed 全 false 且正文没变，说明这一下没生效——不要重复点同一个东西，先 wait_idle，再 page_elements 看是不是有遮罩、弹窗或 iframe。canvas、iframe、自定义控件里读不到元素时用 click_at/scroll_at 按坐标操作（坐标取截图像素）。上传文件用 upload + fileId（文件列表里的 id）。",
       parameters: z.object({
         action: z.enum([
           "click",
@@ -595,6 +595,10 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
           "scroll",
           "hover",
           "back",
+          "click_at",
+          "scroll_at",
+          "wait_idle",
+          "upload",
         ]),
         ref: numberArg({ min: 1, max: 100_000, optional: true }).describe(
           "page_elements 返回的元素编号",
@@ -606,12 +610,34 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
         deltaY: numberArg({ min: -5_000, max: 5_000, optional: true }).describe(
           "scroll 的像素数，正数向下",
         ),
+        x: numberArg({ min: 0, max: 4_000, optional: true }).describe(
+          "click_at / scroll_at 的横坐标（截图像素）",
+        ),
+        y: numberArg({ min: 0, max: 8_000, optional: true }).describe(
+          "click_at / scroll_at 的纵坐标（截图像素）",
+        ),
+        fileId: z
+          .string()
+          .max(120)
+          .optional()
+          .describe("upload 要用工作区里的哪个文件（文件列表里的 id）"),
         url: z.url().max(4096).optional().describe("先打开这个地址再动作"),
       }),
-      execute: async ({ url, ...action }) => {
+      execute: async ({ url, fileId, ...action }) => {
         ctx.signal.throwIfAborted();
         try {
-          return await ctx.service.browser.actForThread(ctx.owner, ctx.threadId, action, url);
+          const payload: Record<string, unknown> = { ...action };
+          if (action.action === "upload") {
+            if (!fileId) return { error: "upload 需要 fileId（先用文件列表确认 id）" };
+            const file = (await ctx.service.files.list(ctx.owner)).find(
+              (item) => item.id === fileId,
+            );
+            if (!file) return { error: `找不到文件 ${fileId}` };
+            const bytes = await ctx.service.files.bytes(ctx.owner, fileId);
+            payload.name = file.name;
+            payload.dataBase64 = Buffer.from(bytes).toString("base64");
+          }
+          return await ctx.service.browser.actForThread(ctx.owner, ctx.threadId, payload, url);
         } catch (error) {
           ctx.signal.throwIfAborted();
           return { error: error instanceof Error ? error.message : "浏览器操作失败" };

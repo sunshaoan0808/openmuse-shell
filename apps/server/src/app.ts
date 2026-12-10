@@ -70,6 +70,7 @@ import {
   sortThreads,
   titleFromMessages,
 } from "./threads.ts";
+import { synthesize, TtsError } from "./tts.ts";
 import { WorkspaceService } from "./workspace.ts";
 
 /** 日志脱敏：把常见令牌形状换成 [REDACTED]，避免 journald 里躺着可用凭据 */
@@ -78,6 +79,30 @@ export function scrubSecrets(text: string): string {
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[REDACTED]")
     .replace(/(sk-|pk-|ghp_|gho_|github_pat_)[A-Za-z0-9_-]{8,}/g, "$1[REDACTED]")
     .replace(/([?&](?:token|key|access_key|apikey|api_key)=)[^&\s"']+/gi, "$1[REDACTED]");
+}
+
+/**
+ * Fish TTS 的实际出口：GET 走查询串（客户端用 downloadAsync 直接落盘），POST 走 JSON。
+ * 两者共用这一份，避免 GET/POST 文案与错误码漂移。
+ */
+async function speak(text: string, voice?: string, model?: string) {
+  try {
+    const audio = await synthesize(text, { voice, model });
+    return new Response(audio.buffer as ArrayBuffer, {
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-store",
+        "Content-Length": String(audio.byteLength),
+      },
+    });
+  } catch (error) {
+    if (error instanceof TtsError)
+      return Response.json({ error: error.message }, { status: error.status });
+    return Response.json(
+      { error: error instanceof Error ? error.message : "朗读失败" },
+      { status: 502 },
+    );
+  }
 }
 
 export async function createApp(
@@ -203,6 +228,21 @@ export async function createApp(
     }),
   );
   // APK 分发：把 APK_DIST 目录下的构建产物经本服务发出去（公网反代会全路径转到这里）
+  // 朗读：把一段文字交给 Fish Audio 合成 mp3，直接回二进制（不落盘、不入库）
+  app.get("/api/tts", (c) => speak(c.req.query("text") ?? "", c.req.query("voice")));
+  app.post("/api/tts", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      text?: unknown;
+      voice?: unknown;
+      model?: unknown;
+    };
+    return speak(
+      typeof body.text === "string" ? body.text : "",
+      typeof body.voice === "string" ? body.voice : undefined,
+      typeof body.model === "string" ? body.model : undefined,
+    );
+  });
+
   app.get("/download/:file", async (c) => {
     const dir = config.apkDistDir;
     if (!dir) return c.text("未配置 APK 分发目录", 404);
