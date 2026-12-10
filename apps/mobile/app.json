@@ -62,7 +62,8 @@
       ],
       "@config-plugins/react-native-blob-util",
       "@config-plugins/react-native-pdf",
-      "./plugins/with-window-soft-input-mode"
+      "./plugins/with-window-soft-input-mode",
+      "expo-audio"
     ]
   }
 }

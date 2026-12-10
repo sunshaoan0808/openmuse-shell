@@ -1,5 +1,5 @@
+import { type AudioPlayer, createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 
 /**
  * 朗读：服务端合成（Fish Audio）→ 落到缓存文件 → 本机播放。
@@ -37,11 +37,15 @@ export async function speakText(options: {
     // downloadAsync 会把 4xx/5xx 的 JSON 也写进文件：按状态码和体积拦一道
     if (result.status !== 200) {
       await FileSystem.deleteAsync(target, { idempotent: true });
-      throw new Error(result.status === 503 ? "还没有配置 Fish key" : `朗读失败（${result.status}）`);
+      throw new Error(
+        result.status === 503 ? "还没有配置 Fish key" : `朗读失败（${result.status}）`,
+      );
     }
   }
 
-  await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {});
+  await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(
+    () => {},
+  );
   if (player) {
     try {
       player.remove();
