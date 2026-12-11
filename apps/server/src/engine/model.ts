@@ -11,16 +11,16 @@ import { activityFor, friendlyToolError, recordActivity, stepEventFor } from "..
 import { loadAssistantContext } from "./assistant-context.ts";
 import { chatTools } from "./chat-tools.ts";
 import { artifactData, buildDocument, safeFileName } from "./documents.ts";
-import { buildSkillIndex, listSkills, readSkill, writeSkill } from "./skills.ts";
-import { recordUsage, type UsageEvent } from "./usage.ts";
 import { countEscalation, escalationTag } from "./escalation.ts";
 import { missingFrom, presenceScript, reviewEvidence, withinWorkspace } from "./evidence.ts";
 import { personaPromptBlock } from "./personas.ts";
 import { type RunEventLike, TextAccumulator, withRunGuard } from "./run-loop.ts";
 import type { AgentService } from "./service.ts";
+import { buildSkillIndex, listSkills, readSkill, writeSkill } from "./skills.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { toolsOnDemand } from "./tool-gateway.ts";
 import { forAgUi } from "./tool-kit.ts";
+import { recordUsage, type UsageEvent } from "./usage.ts";
 import type { TaskContext } from "./worker.ts";
 
 /** 任务里可用的沙箱工具名（②b/②c）—— 只取这几个，不把整套聊天工具塞进任务 */
@@ -509,6 +509,46 @@ export async function executeModelTask(
       },
     ),
     tool(
+      "page_screenshot",
+      "把当前页面截成图片并挂成产物（二维码、验证码、表格、报错页都该这样给用户看，" +
+        "不要用文字描述二维码）。截完等用户扫码：用 page_act 的 wait_text，timeoutMs 给到 120000。",
+      z.object({
+        url: z.url().max(4096).optional().describe("先打开这个地址再截；省略则截当前页面"),
+      }),
+      async ({ url }) => {
+        const shot = await service.browser.screenshotForThread(
+          owner,
+          task.threadId ?? task.id,
+          url,
+        );
+        const name = `page-${Date.now()}.jpg`;
+        const artifact = await service.artifact(
+          owner,
+          task,
+          "file",
+          name,
+          `页面截图${shot.session?.url ? ` · ${shot.session.url.slice(0, 60)}` : ""}`,
+          {
+            path: `/workspace/${name}`,
+            mime: "image/jpeg",
+            size: shot.bytes.byteLength,
+            base64: Buffer.from(shot.bytes).toString("base64"),
+          },
+          `screenshot:${name}`,
+        );
+        task = await ctx.checkpoint({
+          artifactIds: [...new Set([...task.artifactIds, artifact.id])],
+        });
+        await ctx.event("step", "截了当前页面", name);
+        return {
+          image: name,
+          url: shot.session?.url,
+          hint: "截图已挂成产物，用户能在卡片里看到。要等扫码完成，用 page_act 等待的文字 + timeoutMs=120000。",
+        };
+      },
+    ),
+
+    tool(
       "convert_document",
       "在工作区里转换文档格式（LibreOffice）：Office → PDF 最常用，也支持 PDF → docx/xlsx/pptx（尽力而为）。" +
         "转换结果会挂成成品，用户可以直接打开。",
@@ -670,7 +710,11 @@ export async function executeModelTask(
       z.object({}),
       async () => {
         const skills = await listSkills(service.config.dataDir);
-        return skills.map((s) => ({ name: s.name, description: s.description, triggers: s.triggers }));
+        return skills.map((s) => ({
+          name: s.name,
+          description: s.description,
+          triggers: s.triggers,
+        }));
       },
     ),
     tool(
@@ -795,9 +839,13 @@ export async function executeModelTask(
           .subscribe({
             next: (event: RunEventLike) => {
               if (event.type === "RUN_FINISHED")
-                void recordUsage(service.db, owner, "task", config.model, event as UsageEvent).catch(
-                  () => undefined,
-                );
+                void recordUsage(
+                  service.db,
+                  owner,
+                  "task",
+                  config.model,
+                  event as UsageEvent,
+                ).catch(() => undefined);
               accumulator.push(event);
               if (event.type === EventType.RUN_ERROR && "message" in event)
                 runError = String(event.message);

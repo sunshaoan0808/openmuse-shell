@@ -1068,6 +1068,22 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
   const content = typeof data.content === "string" ? data.content : "";
   // PDF：文本预览给字，版式要看图——服务端逐页渲染，这里只翻页
   const isPdf = mime.includes("pdf") || path.toLowerCase().endsWith(".pdf");
+  // 图片产物（页面截图）直接显示：截图的意义就是让用户看，不该只给个「保存」按钮
+  const isImage = mime.startsWith("image/");
+  const [imageUri, setImageUri] = useState<string>();
+  const imageTried = useRef(false);
+  useEffect(() => {
+    // 只试一次：ensureFull 每次渲染都是新函数，放进依赖会反复触发
+    if (!isImage || imageTried.current) return;
+    imageTried.current = true;
+    void ensureFull()
+      .then((data) => {
+        const binary = typeof data.base64 === "string" ? data.base64 : "";
+        if (binary) setImageUri(`data:${mime || "image/jpeg"};base64,${binary}`);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isImage]);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(0);
   const [showPage, setShowPage] = useState(false);
@@ -1181,6 +1197,18 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
             </ScrollView>
           ) : preview?.kind === "none" ? (
             <Text style={s.muted}>{preview.reason}</Text>
+          ) : null}
+          {isImage && imageUri ? (
+            <Image
+              source={{ uri: imageUri }}
+              style={{
+                width: "100%",
+                height: 320,
+                borderRadius: 10,
+                backgroundColor: colors.canvas,
+              }}
+              resizeMode="contain"
+            />
           ) : null}
           {isPdf && showPage ? (
             <View style={{ gap: 8 }}>

@@ -608,6 +608,9 @@ export function chatTools(ctx: ChatToolContext): NeutralTool[] {
         selector: z.string().max(400).optional().describe("可选：CSS 选择器（没有 ref 时用）"),
         text: z.string().max(10_000).optional().describe("fill 要填的文字"),
         option: z.string().max(200).optional().describe("select 要选的选项文字"),
+        timeoutMs: numberArg({ min: 5_000, max: 180_000, optional: true }).describe(
+          "wait_text 最多等多久（默认 20 秒；扫二维码登录给 120000）",
+        ),
         key: z.string().max(40).optional().describe("press 的按键，如 Enter / Tab / Escape"),
         deltaY: numberArg({ min: -5_000, max: 5_000, optional: true }).describe(
           "scroll 的像素数，正数向下",
