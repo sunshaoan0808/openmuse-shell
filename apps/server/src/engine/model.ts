@@ -12,6 +12,7 @@ import { loadAssistantContext } from "./assistant-context.ts";
 import { chatTools } from "./chat-tools.ts";
 import { artifactData, buildDocument, safeFileName } from "./documents.ts";
 import { buildSkillIndex, listSkills, readSkill, writeSkill } from "./skills.ts";
+import { recordUsage, type UsageEvent } from "./usage.ts";
 import { countEscalation, escalationTag } from "./escalation.ts";
 import { missingFrom, presenceScript, reviewEvidence, withinWorkspace } from "./evidence.ts";
 import { personaPromptBlock } from "./personas.ts";
@@ -793,6 +794,10 @@ export async function executeModelTask(
           )
           .subscribe({
             next: (event: RunEventLike) => {
+              if (event.type === "RUN_FINISHED")
+                void recordUsage(service.db, owner, "task", config.model, event as UsageEvent).catch(
+                  () => undefined,
+                );
               accumulator.push(event);
               if (event.type === EventType.RUN_ERROR && "message" in event)
                 runError = String(event.message);

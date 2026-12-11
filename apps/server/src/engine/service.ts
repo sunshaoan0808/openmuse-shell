@@ -48,6 +48,7 @@ import { getApprovalService } from "./approval-store.ts";
 import { compactConversation } from "./compaction.ts";
 import { analyzeSpending } from "./finance.ts";
 import { rebuildMemoryFiles } from "./memory-files.ts";
+import { consolidateMemories } from "./memory-consolidate.ts";
 import { executeModelTask } from "./model.ts";
 import {
   countPageDiff,
@@ -148,6 +149,85 @@ export class AgentService {
           console.warn(`[compaction] ${owner}/${value.id} 失败：`, error);
         }
       }
+
+      // 记忆语义合并：空闲时把"说同一件事的不同表达"合并掉。
+      // 条件：没有 running/queued 任务（空闲）、距上次 ≥ 10 分钟、自上次以来新增 ≥ 8 条
+      // 失败只记事件，不能影响 maintain 的其它工作
+      // 每个 owner 只检查一次：scan 是按记录吐的，直接循环会对同一个 owner 反复 list
+      const owners = new Set<string>();
+      for (const { owner } of await this.db.scan<{ id: string }>("tasks")) owners.add(owner);
+      for (const owner of owners) {
+        // 检查是否有 running/queued 任务
+        const tasks = await this.db.list<AgentTask>(owner, "tasks");
+        const hasActiveTask = tasks.some(
+          (t) => t.status === "running" || t.status === "queued" || t.status === "waiting_approval",
+        );
+        if (hasActiveTask) continue;
+
+        try {
+          const outcome = await consolidateMemories(this.db, owner, {
+            complete: async (prompt) => {
+              // 复用现有的模型补全路径（与 sedimentTurnMemories 一致）
+              const base = process.env.OPENAI_BASE_URL?.replace(/\/+$/, "");
+              if (!base) return { error: "未配置 OPENAI_BASE_URL" };
+              try {
+                const res = await fetch(`${base}/chat/completions`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...(process.env.OPENAI_API_KEY
+                      ? { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }
+                      : {}),
+                  },
+                  body: JSON.stringify({
+                    model: process.env.CONSOLIDATE_MODEL ?? process.env.SEDIMENT_MODEL ?? process.env.MODEL ?? "gpt-4o-mini",
+                    messages: [{ role: "user", content: prompt }],
+                    max_tokens: 1200,
+                    temperature: 0,
+                  }),
+                  signal: AbortSignal.timeout(30_000),
+                });
+                if (!res.ok) return { error: `HTTP ${res.status} ${(await res.text()).slice(0, 200)}` };
+                const data = (await res.json()) as {
+                  choices?: {
+                    message?: { content?: string; reasoning_content?: string };
+                    finish_reason?: string;
+                  }[];
+                  usage?: Record<string, number>;
+                  error?: { message?: string; code?: string };
+                };
+                if (data?.error)
+                  return { error: `网关报错：${data.error.message ?? data.error.code ?? "未知"}` };
+                const message = data?.choices?.[0]?.message;
+                // 推理模型有时把预算全花在 reasoning 上：content 为空但 JSON 在推理尾部
+                const text = message?.content?.trim() || message?.reasoning_content?.trim();
+                if (!text) {
+                  console.warn(
+                    `[consolidate] 模型空返回 usage=${JSON.stringify(data?.usage ?? {})} finish=${data?.choices?.[0]?.finish_reason ?? "?"}`,
+                  );
+                  return { error: "模型没有返回内容" };
+                }
+                return { text };
+              } catch (error) {
+                return { error: error instanceof Error ? error.message : String(error) };
+              }
+            },
+            logSink: this.db,
+          });
+          if (outcome.skipped) {
+            console.log(`[consolidate] ${owner} 跳过：${outcome.skipped}`);
+          } else if (outcome.merged?.length) {
+            console.log(
+              `[consolidate] ${owner} 合并 ${outcome.merged.length} 组，删除 ${outcome.merged.flatMap((g) => g.dropped).length} 条`,
+            );
+            // 合并后重渲染记忆文件
+            await rebuildMemoryFiles(this.db, owner);
+          }
+        } catch (error) {
+          console.warn(`[consolidate] ${owner} 失败：`, error);
+        }
+      }
+
       // Recover publications if the process exited after committing an outcome.
       for (const { owner, value } of await this.db.scan<AgentTask>("tasks"))
         await this.publishOutcome(owner, value);

@@ -12,6 +12,7 @@ import { renderPdfPage } from "./pdf-pages.ts";
 import { listPersonaTemplatesCached, personaSummary } from "./personas.ts";
 import { previewDocument } from "./preview.ts";
 import type { AgentService } from "./service.ts";
+import { aggregateUsage } from "./usage.ts";
 
 const text = z.string().trim().min(1).max(4000);
 const memorySchema = z.object({ text, source: z.string().trim().min(1).max(200).optional() });
@@ -83,6 +84,11 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     return c.body(body, 200, { "content-type": "application/json; charset=utf-8" });
   });
   // 产物详情：轮询拿不到正文时按 id 单独取（点开文件才付这份流量）
+  // 用量：网关没有用量接口，账本是我们自己按轮记的（RUN_FINISHED 的 usage）
+  app.get("/usage", async (c) => {
+    const days = Math.min(90, Math.max(1, Number(c.req.query("days")) || 30));
+    return c.json(await aggregateUsage(service.db, c.get("owner"), days));
+  });
   app.get("/artifacts/:id", async (c) => {
     const artifact = await service.db.get<Record<string, unknown>>(
       c.get("owner"),

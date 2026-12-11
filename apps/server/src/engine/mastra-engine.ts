@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type BaseEvent, EventType } from "@ag-ui/core";
+import { recordUsage, type UsageEvent } from "./usage.ts";
 import { MastraAgent } from "@ag-ui/mastra";
 import { createOpenAI } from "@ai-sdk/openai";
 import { Agent } from "@mastra/core/agent";
@@ -270,6 +271,14 @@ export function createMastraChatAgent(
             }),
           ).subscribe({
             next: (event) => {
+              if (event.type === EventType.RUN_FINISHED)
+                void recordUsage(
+                  ctx.service.db,
+                  ctx.owner,
+                  "chat",
+                  ctx.service.config.model,
+                  event as UsageEvent,
+                ).catch(() => undefined);
               if (event.type === EventType.TOOL_CALL_START) {
                 const e = event as { toolCallId?: string; toolCallName?: string };
                 if (e.toolCallId) callingNames.set(e.toolCallId, e.toolCallName ?? "tool");

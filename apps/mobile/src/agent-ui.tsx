@@ -2723,6 +2723,17 @@ export function AppsScreen() {
   const [personaId, setPersonaId] = useState<string>(data?.identity.personaId || "");
   // 本机偏好：助手回完一条就自动朗读（默认关）
   const [autoSpeak, setAutoSpeak] = useState(false);
+  // 用量：网关没有账单接口，这是我们自己按轮记的 token
+  const [usage, setUsage] = useState<{
+    totals: { inputTokens: number; outputTokens: number; cachedInputTokens: number; calls: number };
+  }>();
+  useEffect(() => {
+    if (!settings || usage) return;
+    void api
+      .request<typeof usage>("/api/agent/usage?days=30")
+      .then((result) => setUsage(result))
+      .catch(() => undefined);
+  }, [settings, usage, api]);
   useEffect(() => {
     void loadPrefs().then((prefs) => setAutoSpeak(prefs.autoSpeak));
     return subscribePrefs((prefs) => setAutoSpeak(prefs.autoSpeak));
@@ -2830,6 +2841,16 @@ export function AppsScreen() {
         <>
           <Card style={{ gap: 10 }}>
             <SectionHeading title="你的智能体" />
+            {usage ? (
+              <View style={{ gap: 4 }}>
+                <Text style={s.heading}>近 30 天用量</Text>
+                <Text style={s.muted}>
+                  输入 {usage.totals.inputTokens.toLocaleString()} · 输出{" "}
+                  {usage.totals.outputTokens.toLocaleString()} · 命中缓存{" "}
+                  {usage.totals.cachedInputTokens.toLocaleString()} · {usage.totals.calls} 次调用
+                </Text>
+              </View>
+            ) : null}
             <View style={[s.row, { justifyContent: "space-between", alignItems: "center" }]}>
               <View style={{ flex: 1, gap: 3 }}>
                 <Text style={s.heading}>自动朗读</Text>
