@@ -292,7 +292,79 @@ export class AgentService {
     }
     const id = idempotencyKey ? hash(`task:${idempotencyKey}`) : randomUUID();
     const existing = await this.db.get<AgentTask>(owner, "tasks", id);
-    if (existing) return existing;
+    if (existing) {
+      existing.merged = false;
+      return existing;
+    }
+
+    // Task ownership: if threadId is provided, check for existing non-terminal task with same threadId
+    if (input.threadId) {
+      const tasks = await this.db.list<AgentTask>(owner, "tasks");
+      const sameThread = tasks.find(
+        (t) => t.threadId === input.threadId && !terminal.has(t.status),
+      );
+      if (sameThread) {
+        // Found existing non-terminal task for this threadId
+        if (sameThread.status === "waiting_input") {
+          // Treat new prompt as user's answer to the waiting task
+          const answered = await this.answer(owner, sameThread.id, input.prompt, input.input as Record<string, string | boolean>);
+          await this.db.put(owner, "run-events", {
+            id: randomUUID(),
+            taskId: sameThread.id,
+            date: date(),
+            kind: "status",
+            title: "用户追加输入",
+            detail: "并入等待输入的任务",
+          });
+          answered.merged = true;
+          return answered;
+        }
+        // For running tasks: use steer() so the instruction takes effect in the next round
+        if (sameThread.status === "running") {
+          const steerResult = await this.steer(owner, sameThread.id, input.prompt);
+          // Also merge input fields
+          const mergedInput = { ...sameThread.input, ...input.input };
+          if (Object.keys(mergedInput).length > 0) {
+            await this.db.compareAndSwap<AgentTask>(
+              owner,
+              "tasks",
+              sameThread.id,
+              { status: sameThread.status, updatedAt: sameThread.updatedAt },
+              { input: mergedInput, updatedAt: date() },
+            );
+          }
+          const result = await this.getTask(owner, sameThread.id);
+          result.merged = true;
+          return result;
+        }
+        // For queued/waiting_approval/scheduled/paused: merge prompt into existing task
+        const mergedPrompt = `${sameThread.prompt}\n\n---\n[用户追加] ${input.prompt}`;
+        const mergedInput = { ...sameThread.input, ...input.input };
+        const updated = await this.db.compareAndSwap<AgentTask>(
+          owner,
+          "tasks",
+          sameThread.id,
+          { status: sameThread.status, updatedAt: sameThread.updatedAt },
+          {
+            prompt: mergedPrompt,
+            input: mergedInput,
+            updatedAt: date(),
+          },
+        );
+        if (!updated) throw new AppError("任务已变更，刷新后重试", 409);
+        await this.db.put(owner, "run-events", {
+          id: randomUUID(),
+          taskId: sameThread.id,
+          date: date(),
+          kind: "status",
+          title: "任务已合并",
+          detail: `并入同一会话的新任务：${input.prompt.slice(0, 80)}`,
+        });
+        updated.merged = true;
+        return updated;
+      }
+    }
+
     if (
       (await this.db.list<AgentTask>(owner, "tasks")).filter((t) => !terminal.has(t.status))
         .length >= 100
@@ -320,6 +392,7 @@ export class AgentService {
       kind: input.kind,
       goalId: input.goalId,
       threadId: input.threadId,
+      owner: input.threadId, // Task ownership: track which thread owns this task
       status: held ? "paused" : "queued",
       plan: titles.map((title, i) => ({ id: String(i), title, status: "pending" })),
       evidence: [],
@@ -340,7 +413,9 @@ export class AgentService {
     };
     await this.ensure(owner);
     await this.db.insertIfAbsent(owner, "tasks", task);
-    return (await this.db.get<AgentTask>(owner, "tasks", id)) ?? task;
+    const result = (await this.db.get<AgentTask>(owner, "tasks", id)) ?? task;
+    result.merged = false;
+    return result;
   }
   async control(owner: string, id: string, action: "pause" | "resume" | "cancel" | "retry") {
     const task = await this.getTask(owner, id);
@@ -439,6 +514,76 @@ export class AgentService {
     );
     if (!next) throw new AppError("任务已变更，刷新后重试", 409);
     return next;
+  }
+
+  /**
+   * 中途改方向：给正在跑/排队/暂停的任务追加一条指令。
+   * - 任务不存在 → 404
+   * - 任务已终态 → 409
+   * - 任务在 waiting_input → 直接走已有的 answer()，返回 { answered: true }
+   * - 其余情况：写入独立集合 task-steers，返回 { queued: true }
+   * - 记录事件：kind=status，title="收到中途指令"，detail=指令前 80 字
+   */
+  async steer(owner: string, id: string, text: string): Promise<{ queued: true } | { answered: true }> {
+    const task = await this.getTask(owner, id);
+    if (terminal.has(task.status)) {
+      throw new AppError("任务已结束，无法追加指令", 409);
+    }
+    if (task.status === "waiting_input") {
+      const answered = await this.answer(owner, id, text);
+      await this.db.put(owner, "run-events", {
+        id: randomUUID(),
+        taskId: id,
+        date: date(),
+        kind: "status",
+        title: "收到中途指令",
+        detail: text.slice(0, 80),
+      });
+      return { answered: true };
+    }
+    const steerRecord = {
+      id: randomUUID(),
+      taskId: id,
+      text,
+      createdAt: date(),
+      consumed: false,
+    };
+    await this.db.put(owner, "task-steers", steerRecord);
+    await this.db.put(owner, "run-events", {
+      id: randomUUID(),
+      taskId: id,
+      date: date(),
+      kind: "status",
+      title: "收到中途指令",
+      detail: text.slice(0, 80),
+    });
+    return { queued: true };
+  }
+
+  /**
+   * 取出未消费的中途指令并标记已消费（compareAndSwap 保证同一条只被取走一次）。
+   * 按创建时间排序返回文本数组。
+   */
+  async takeSteers(owner: string, taskId: string): Promise<string[]> {
+    const allSteers = await this.db.list<{ id: string; taskId: string; text: string; createdAt: string; consumed: boolean }>(
+      owner,
+      "task-steers",
+    );
+    const pending = allSteers
+      .filter((s) => s.taskId === taskId && !s.consumed)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const taken: string[] = [];
+    for (const steer of pending) {
+      const claimed = await this.db.compareAndSwap(
+        owner,
+        "task-steers",
+        steer.id,
+        { consumed: false },
+        { consumed: true },
+      );
+      if (claimed) taken.push(steer.text);
+    }
+    return taken;
   }
   async createGoal(owner: string, raw: unknown, id?: string) {
     const input = goalInputSchema.parse(raw);

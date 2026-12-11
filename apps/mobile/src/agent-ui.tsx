@@ -32,6 +32,7 @@ import {
   ScrollView,
   Share,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -50,6 +51,7 @@ import type {
   TemporaryCredential,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { apiUrl } from "./api";
 import {
   actionKindLabel,
   fieldLabel,
@@ -576,6 +578,23 @@ export function TaskDetail({ taskId }: { taskId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState("");
+  // 追加指令：任务跑着也能改方向（服务端在下一轮生效）
+  const [steer, setSteer] = useState("");
+  const [steering, setSteering] = useState(false);
+  async function sendSteer() {
+    const text = steer.trim();
+    if (!text || steering) return;
+    setSteering(true);
+    setError("");
+    try {
+      await api.request(`/api/agent/tasks/${taskId}/steer`, { text });
+      setSteer("");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSteering(false);
+    }
+  }
   const [fieldJson, setFieldJson] = useState("");
   const [showFieldJson, setShowFieldJson] = useState(false);
   const [fields, setFields] = useState<Record<string, string | boolean>>({});
@@ -746,6 +765,36 @@ export function TaskDetail({ taskId }: { taskId: string }) {
               </Button>
             )}
           </View>
+          {activeTask(task) && (
+            <View style={{ gap: 8 }}>
+              <Text style={s.label}>追加一句（下一轮生效）</Text>
+              <View style={[s.row, { gap: 8, alignItems: "center" }]}>
+                <TextInput
+                  value={steer}
+                  onChangeText={setSteer}
+                  placeholder="比如：改用 CSV，别用 Markdown"
+                  placeholderTextColor={colors.muted}
+                  editable={!steering}
+                  style={{
+                    flex: 1,
+                    minHeight: 40,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    backgroundColor: colors.canvas,
+                    color: colors.text,
+                  }}
+                  onSubmitEditing={() => void sendSteer()}
+                  returnKeyType="send"
+                />
+                <Button small primary busy={steering} onPress={() => void sendSteer()}>
+                  追加
+                </Button>
+              </View>
+            </View>
+          )}
           {task.status === "waiting_approval" && (
             <Card style={{ backgroundColor: colors.lavender, gap: 12 }}>
               <Text style={s.heading}>等你确认这次操作</Text>
@@ -1017,6 +1066,29 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
   const hasBinary =
     Boolean(base64) || (artifact.data as { __hasBase64?: boolean })?.__hasBase64 === true;
   const content = typeof data.content === "string" ? data.content : "";
+  // PDF：文本预览给字，版式要看图——服务端逐页渲染，这里只翻页
+  const isPdf = mime.includes("pdf") || path.toLowerCase().endsWith(".pdf");
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(0);
+  const [showPage, setShowPage] = useState(false);
+  const pageUrl = (n: number) => `${apiUrl()}/api/agent/artifacts/${artifact.id}/page/${n}`;
+  async function togglePage() {
+    if (showPage) {
+      setShowPage(false);
+      return;
+    }
+    setShowPage(true);
+    if (pages) return;
+    try {
+      const response = await fetch(pageUrl(1), {
+        method: "HEAD",
+        headers: { Authorization: `Bearer ${api.token}` },
+      });
+      setPages(Number(response.headers.get("x-pdf-pages") ?? 0));
+    } catch {
+      // 拿不到页数就只显示第一页
+    }
+  }
   const shown = expanded ? content : content.slice(0, 1200);
 
   // 二进制产物（pptx / pdf / 图片）：存到缓存再交系统面板，别在聊天里铺 base64。
@@ -1076,6 +1148,13 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
                 {previewing ? "正在读取…" : preview ? "收起内容" : "看看内容"}
               </Text>
             </Pressable>
+            {isPdf && (
+              <Pressable accessibilityRole="button" onPress={() => void togglePage()} hitSlop={8}>
+                <Text style={{ color: colors.blueDark, fontSize: 13 }}>
+                  {showPage ? "收起版式" : "看版式"}
+                </Text>
+              </Pressable>
+            )}
             <Pressable accessibilityRole="button" onPress={() => void saveBinary()} hitSlop={8}>
               <Text style={{ color: colors.blueDark, fontSize: 13 }}>
                 {busy ? "正在准备…" : "保存 / 打开"}
@@ -1102,6 +1181,35 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
             </ScrollView>
           ) : preview?.kind === "none" ? (
             <Text style={s.muted}>{preview.reason}</Text>
+          ) : null}
+          {isPdf && showPage ? (
+            <View style={{ gap: 8 }}>
+              <Image
+                source={{ uri: pageUrl(page), headers: { Authorization: `Bearer ${api.token}` } }}
+                style={{
+                  width: "100%",
+                  height: 420,
+                  borderRadius: 10,
+                  backgroundColor: colors.canvas,
+                }}
+                resizeMode="contain"
+              />
+              <View style={[s.row, { gap: 12, alignItems: "center", justifyContent: "center" }]}>
+                <Button small onPress={() => setPage((n) => Math.max(1, n - 1))}>
+                  上一页
+                </Button>
+                <Text style={s.muted}>
+                  {page}
+                  {pages ? ` / ${pages}` : ""}
+                </Text>
+                <Button
+                  small
+                  onPress={() => setPage((n) => (pages ? Math.min(pages, n + 1) : n + 1))}
+                >
+                  下一页
+                </Button>
+              </View>
+            </View>
           ) : null}
         </>
       ) : (

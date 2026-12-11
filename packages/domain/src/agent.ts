@@ -34,6 +34,11 @@ export interface AgentTask {
   status: TaskStatus;
   goalId?: string;
   threadId?: string;
+  /** 本次 createTask 是否并入了同 threadId 的已有任务（运行时标记，不落库） */
+  merged?: boolean;
+  /** 任务归属的执行体标识：同一 threadId 同一时刻只能有一个 queued/running/waiting_approval/waiting_input 任务。
+   * 创建时若已有同 threadId 的非终态任务，会被合并并标记 merged=true；worker 领取时也以此防并发。 */
+  owner?: string;
   plan: TaskStep[];
   evidence: Evidence[];
   input: Record<string, unknown>;

@@ -94,16 +94,47 @@ export class TaskWorker {
     this.lastTickAt = new Date(this.now()).toISOString();
     try {
       const records = await this.db.scan<AgentTask>("tasks");
+      // Build a map of taskId -> owner from the scanned records
+      const taskOwnerMap = new Map<string, string | undefined>();
+      for (const { owner, value } of records) {
+        taskOwnerMap.set(value.id, value.owner);
+      }
+      // Collect threadIds (owner) of tasks currently running/claimed in this worker
+      const activeOwners = new Set<string>();
+      for (const taskId of this.active.keys()) {
+        const owner = taskOwnerMap.get(taskId);
+        if (owner) activeOwners.add(owner);
+      }
+      // Also collect threadIds of tasks in running/queued/waiting_approval status in DB
+      // (This handles multi-worker deployments)
+      const runningTasks = records.filter(({ value: t }) =>
+        !this.active.has(t.id) && (t.status === "running" || t.status === "waiting_approval"),
+      );
+      for (const { value: t } of runningTasks) {
+        if (t.owner) activeOwners.add(t.owner);
+      }
+
       const due = records.filter(
         ({ value: t }) =>
           !this.active.has(t.id) &&
+          !activeOwners.has(t.owner ?? "") && // Prevent concurrent claims for same threadId
           (t.status === "queued" ||
             (t.status === "scheduled" && Date.parse(t.nextRunAt ?? "") <= this.now()) ||
             (t.status === "running" && Date.parse(t.leaseUntil ?? "") <= this.now()) ||
             t.status === "waiting_approval"),
       );
-      const eligible = [];
+      // Deduplicate by owner: only keep the first task for each owner
+      const seenOwners = new Set<string>();
+      const deduplicatedDue = [];
       for (const record of due) {
+        const owner = record.value.owner ?? "";
+        if (owner && seenOwners.has(owner)) continue;
+        if (owner) seenOwners.add(owner);
+        deduplicatedDue.push(record);
+      }
+
+      const eligible = [];
+      for (const record of deduplicatedDue) {
         if (record.value.status === "waiting_approval") {
           const action = record.value.actionId
             ? await this.db.get<{ status: string; expiresAt?: string }>(
@@ -126,6 +157,8 @@ export class TaskWorker {
             );
           else if (action && ["awaiting_review", "executing"].includes(action.status)) continue;
         }
+        // Track this task's owner to prevent other tasks with same threadId from being eligible
+        if (record.value.owner) activeOwners.add(record.value.owner);
         eligible.push(record);
         // 6 个：父拆 5 个子任务时，它们能和别的线一起跑，而不是排队等下一轮 tick
         if (eligible.length === 6) break;

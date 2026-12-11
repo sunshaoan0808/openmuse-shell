@@ -64,6 +64,15 @@ export class TextAccumulator {
  * 不传 `timeoutMs` 就只有中止语义（聊天侧目前采用这种）。
  */
 export function withRunGuard<T extends RunEventLike>(options: {
+  /**
+   * 两次事件之间最长静默；0/未传 = 不启用。
+   *
+   * 为什么需要：上游 429 不会立刻报错，SDK 自己退避重试。实测 gpt-5.6-luna 限流时
+   * 任务在「运行中」挂了 6 分钟、一个事件都没有，用户看到的是「发出去没反应」。
+   * 整轮超时（默认 15 分钟）太晚，这里按「多久没有动静」判定，尽早变成可重试的失败。
+   */
+  idleMs?: number;
+  idleMessage?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   abort?: () => void;
@@ -72,6 +81,25 @@ export function withRunGuard<T extends RunEventLike>(options: {
   return (source) =>
     new Observable<T>((subscriber) => {
       let settled = false;
+    let idleTimer: NodeJS.Timeout | undefined;
+    const clearIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = undefined;
+    };
+    const armIdle = () => {
+      if (!options.idleMs || options.idleMs <= 0) return;
+      clearIdle();
+      idleTimer = setTimeout(
+        () =>
+          finish(
+            new Error(
+              options.idleMessage ??
+                `上游 ${Math.round((options.idleMs ?? 0) / 1000)} 秒没有任何响应（TIMEOUT）`,
+            ),
+          ),
+        options.idleMs,
+      );
+    };
       const finish = (error: unknown) => {
         if (settled) return;
         settled = true;
@@ -88,10 +116,13 @@ export function withRunGuard<T extends RunEventLike>(options: {
       const onAbort = () => finish(new Error("Task interrupted"));
       options.signal?.addEventListener("abort", onAbort, { once: true });
       if (options.signal?.aborted) onAbort();
+    armIdle();
 
       const subscription = source.subscribe({
         next: (value) => {
-          if (!settled) subscriber.next(value);
+          if (settled) return;
+          armIdle();
+          subscriber.next(value);
         },
         error: (error) => {
           if (settled) return;
@@ -107,6 +138,7 @@ export function withRunGuard<T extends RunEventLike>(options: {
 
       return () => {
         if (timer) clearTimeout(timer);
+        clearIdle();
         options.signal?.removeEventListener("abort", onAbort);
         subscription.unsubscribe();
       };

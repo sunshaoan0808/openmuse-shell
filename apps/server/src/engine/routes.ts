@@ -8,6 +8,7 @@ import type {
 } from "../../../../packages/domain/src/agent.ts";
 import { AppError } from "../errors.ts";
 import { readActivities } from "../live-activity.ts";
+import { renderPdfPage } from "./pdf-pages.ts";
 import { listPersonaTemplatesCached, personaSummary } from "./personas.ts";
 import { previewDocument } from "./preview.ts";
 import type { AgentService } from "./service.ts";
@@ -91,6 +92,35 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     if (!artifact) return c.json({ error: "没有这个产物" }, 404);
     return c.json(artifact);
   });
+  // PDF 逐页渲染成图片：文本预览只给字，版式/表格要画出来才看得见
+  app.get("/artifacts/:id/page/:page", async (c) => {
+    const artifact = await service.db.get<{
+      data?: { base64?: string; mime?: string; path?: string };
+    }>(c.get("owner"), "agent-artifacts", c.req.param("id"));
+    if (!artifact) return c.json({ error: "没有这个产物" }, 404);
+    const data = artifact.data ?? {};
+    const mime = data.mime ?? "";
+    const name = data.path ?? "";
+    if (!mime.includes("pdf") && !name.toLowerCase().endsWith(".pdf"))
+      return c.json({ error: "只有 PDF 能逐页渲染" }, 400);
+    if (typeof data.base64 !== "string" || !data.base64)
+      return c.json({ error: "产物没有内容" }, 404);
+    const page = Math.max(1, Number(c.req.param("page")) || 1);
+    try {
+      const rendered = await renderPdfPage(Buffer.from(data.base64, "base64"), page);
+      c.header("content-type", "image/png");
+      c.header("x-pdf-page", String(rendered.page));
+      c.header("x-pdf-pages", String(rendered.pages));
+      c.header("cache-control", "private, max-age=600");
+      return c.body(new Uint8Array(rendered.bytes));
+    } catch (error) {
+      return c.json(
+        { error: `渲染失败：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}` },
+        500,
+      );
+    }
+  });
+
   // 预览：docx/xlsx/pptx 转成可读文本，手机上点开就能看，不必先保存再找应用
   app.get("/artifacts/:id/preview", async (c) => {
     const artifact = await service.db.get<{
@@ -137,6 +167,14 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     return c.json(
       await service.answer(c.get("owner"), c.req.param("id"), body.answer, body.fields),
     );
+  });
+  app.post("/tasks/:id/steer", async (c) => {
+    const body = z
+      .object({
+        text: z.string().trim().min(1).max(4000),
+      })
+      .parse(await c.req.json());
+    return c.json(await service.steer(c.get("owner"), c.req.param("id"), body.text));
   });
   app.post("/goals", async (c) =>
     c.json(await service.createGoal(c.get("owner"), await c.req.json()), 201),
