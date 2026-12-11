@@ -10,17 +10,23 @@ import { test } from "node:test";
 
 const source = readFileSync("apps/server/src/engine/model.ts", "utf8");
 
+// 按「下一个 tool( 之前」切块，不再用固定字符数：闸门代码加几行就让老断言失效过一次。
+const finishBlock = () => {
+  const start = source.indexOf('"finish_task",');
+  const next = source.indexOf("tool(", start + 10);
+  return source.slice(start, next > 0 ? next : source.length);
+};
+
 test("finish_task 要求 evidence 且至少一条", () => {
   const start = source.indexOf('"finish_task",');
   assert.ok(start > 0, "没找到 finish_task 定义");
-  const block = source.slice(start, start + 1400);
+  const block = finishBlock();
   assert.match(block, /evidence:\s*z\s*\.array/, "evidence 不是数组参数");
   assert.match(block, /\.min\(1\)/, "evidence 没有最小条数");
 });
 
 test("证据会写进任务，完成结果可追溯", () => {
-  const start = source.indexOf('"finish_task",');
-  const block = source.slice(start, start + 2200);
+  const block = finishBlock();
   assert.match(block, /evidence: \[\.\.\.task\.evidence, \.\.\.cited\]/, "证据没进 checkpoint");
   assert.match(block, /kind: "user" as const/, "声明类证据应记为 user");
 });

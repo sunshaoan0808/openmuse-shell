@@ -29,6 +29,7 @@ import {
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   Text,
   View,
@@ -987,6 +988,11 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
   const { api } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
+  // docx/xlsx/pptx 的预览：服务端转成可读文本，点开就能看内容，不用先存到本地再找应用
+  const [preview, setPreview] = useState<{ kind: string; text?: string; reason?: string } | null>(
+    null,
+  );
+  const [previewing, setPreviewing] = useState(false);
   // 轮询快照里产物正文被裁过（__slim）：打开这张卡时再按 id 取全文，
   // 不在每 3 秒的轮询里重复搬 5MB 正文——那是「点一下等一秒」的根源。
   const [full, setFull] = useState<Record<string, unknown> | undefined>(
@@ -1035,6 +1041,25 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
     }
   }
 
+  async function showPreview() {
+    if (previewing) return;
+    if (preview) {
+      setPreview(null);
+      return;
+    }
+    setPreviewing(true);
+    try {
+      const result = await api.request<{ kind: string; text?: string; reason?: string }>(
+        `/api/agent/artifacts/${artifact.id}/preview`,
+      );
+      setPreview(result ?? { kind: "none", reason: "预览失败" });
+    } catch (error) {
+      setPreview({ kind: "none", reason: error instanceof Error ? error.message : "预览失败" });
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
   return (
     <Card style={{ gap: 10, backgroundColor: colors.card }}>
       <View style={s.between}>
@@ -1043,11 +1068,41 @@ function FileArtifact({ artifact }: { artifact: AgentArtifact }) {
       </View>
       <Text style={s.muted}>{artifact.summary}</Text>
       {hasBinary ? (
-        <Pressable accessibilityRole="button" onPress={() => void saveBinary()} hitSlop={8}>
-          <Text style={{ color: colors.blueDark, fontSize: 13 }}>
-            {busy ? "正在准备…" : "保存 / 打开这个文件"}
-          </Text>
-        </Pressable>
+        <>
+          <View style={{ flexDirection: "row", gap: 18 }}>
+            <Pressable accessibilityRole="button" onPress={() => void showPreview()} hitSlop={8}>
+              <Text style={{ color: colors.blueDark, fontSize: 13 }}>
+                {previewing ? "正在读取…" : preview ? "收起内容" : "看看内容"}
+              </Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void saveBinary()} hitSlop={8}>
+              <Text style={{ color: colors.blueDark, fontSize: 13 }}>
+                {busy ? "正在准备…" : "保存 / 打开"}
+              </Text>
+            </Pressable>
+          </View>
+          {preview?.kind === "text" && preview.text ? (
+            <ScrollView style={{ maxHeight: 320 }} nestedScrollEnabled>
+              <Text
+                selectable
+                style={{
+                  fontFamily: Platform.select({
+                    ios: "Menlo",
+                    android: "monospace",
+                    default: "monospace",
+                  }),
+                  fontSize: 12,
+                  lineHeight: 18,
+                  color: colors.text,
+                }}
+              >
+                {preview.text}
+              </Text>
+            </ScrollView>
+          ) : preview?.kind === "none" ? (
+            <Text style={s.muted}>{preview.reason}</Text>
+          ) : null}
+        </>
       ) : (
         <>
           <Text

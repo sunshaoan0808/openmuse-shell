@@ -10,6 +10,9 @@ import { taskSecrets } from "../credentials.ts";
 import { activityFor, friendlyToolError, recordActivity, stepEventFor } from "../live-activity.ts";
 import { loadAssistantContext } from "./assistant-context.ts";
 import { chatTools } from "./chat-tools.ts";
+import { artifactData, buildDocument, safeFileName } from "./documents.ts";
+import { countEscalation, escalationTag } from "./escalation.ts";
+import { missingFrom, presenceScript, reviewEvidence, withinWorkspace } from "./evidence.ts";
 import { personaPromptBlock } from "./personas.ts";
 import { type RunEventLike, TextAccumulator, withRunGuard } from "./run-loop.ts";
 import type { AgentService } from "./service.ts";
@@ -311,11 +314,196 @@ export async function executeModelTask(
     ),
     tool(
       "ask_user",
-      "Pause for a fact or decision that is missing",
-      z.object({ question: z.string().min(1).max(2000) }),
-      async ({ question }) => {
+      "Pause for a fact or decision that is missing. 同一件事只该问一次：" +
+        "给出 subject（这件事的短名字），第二次起只记一条通知、按最合理的默认值继续。",
+      z.object({
+        question: z.string().min(1).max(2000),
+        /** 这件事的短名字（如 deploy_target / 登录账号）。同一个 subject 第二次起降级为通知。 */
+        subject: z.string().trim().max(40).optional(),
+      }),
+      async ({ question, subject }) => {
+        const counts = (task.state.escalations as Record<string, number> | undefined) ?? {};
+        const { level, next, previous } = countEscalation(counts, subject);
+        task = await ctx.checkpoint({ state: { ...task.state, escalations: next } });
+        const tag = escalationTag(subject);
+        if (level === "notify") {
+          await ctx.event(
+            "step",
+            `请示${tag}（第 ${previous + 1} 次，只通知不打断）`,
+            question.slice(0, 160),
+          );
+          return {
+            notified: true,
+            note:
+              "同一件事已经问过一次；这次只记录了，不打断用户。" +
+              "请按最合理的默认值继续做完，并在交付里写清你假设了什么。",
+          };
+        }
+        await ctx.event("step", `请示${tag}`, question.slice(0, 160));
         outcome = { status: "waiting_input", question };
         return { paused: true, question };
+      },
+    ),
+    tool(
+      "spawn_tasks",
+      "把一个**互相独立、可以并行**的活儿拆成 2~5 个子任务，各自在后台跑，最后用 join_children 收口。" +
+        "子任务之间必须有先后依赖时不要拆（那种活儿按顺序自己做）。拆完先做你自己那部分，不要立刻等。",
+      z.object({
+        tasks: z
+          .array(
+            z.object({
+              title: z.string().trim().min(1).max(80),
+              prompt: z.string().trim().min(1).max(4_000),
+            }),
+          )
+          .min(2)
+          .max(5),
+      }),
+      async ({ tasks: children }) => {
+        // 只允许一层：模型会想拆「孙任务」，那样等待链没有尽头，也没人收口。
+        if (task.parentId) return { error: "子任务不能再拆子任务；把这件事自己做完。" };
+        const spawned: { id: string; title: string }[] = [];
+        for (const child of children) {
+          const record = await service.createTask(owner, {
+            title: child.title,
+            prompt: child.prompt,
+            kind: "agent",
+            threadId: task.threadId,
+            parentId: task.id,
+            input: {},
+          });
+          spawned.push({ id: record.id, title: record.title });
+        }
+        const previous = (task.state.childIds as string[] | undefined) ?? [];
+        task = await ctx.checkpoint({
+          state: { ...task.state, childIds: [...previous, ...spawned.map((item) => item.id)] },
+        });
+        await ctx.event(
+          "step",
+          `拆出 ${spawned.length} 个子任务`,
+          spawned.map((item) => item.title).join("、"),
+        );
+        return {
+          spawned,
+          hint: "子任务已在后台跑。先做完你自己负责的部分，收尾前调 join_children 收它们的结果。",
+        };
+      },
+    ),
+    tool(
+      "join_children",
+      "等自己拆出去的子任务回来，并拿到每个子任务的标题 / 状态 / 结果摘要。" +
+        "最多等 8 分钟；超时会如实告诉你哪几个还没回来。收完再用 finish_task 汇总交付。",
+      z.object({}),
+      async () => {
+        const ids = ((task.state.childIds as string[] | undefined) ?? []).filter(Boolean);
+        if (ids.length === 0) return { children: [], note: "这个任务没有拆过子任务" };
+        const deadline = Date.now() + 8 * 60_000;
+        const settled = ["succeeded", "failed", "cancelled", "waiting_input", "waiting_approval"];
+        for (;;) {
+          ctx.signal.throwIfAborted();
+          const records = (
+            await Promise.all(ids.map((id) => service.db.get<AgentTask>(owner, "tasks", id)))
+          ).filter((item): item is AgentTask => Boolean(item));
+          const pending = records.filter((item) => !settled.includes(item.status));
+          if (pending.length === 0 || Date.now() > deadline) {
+            const children = records.map((item) => ({
+              title: item.title,
+              status: item.status,
+              result: (item.result ?? item.error ?? "").slice(0, 600),
+            }));
+            return {
+              children,
+              pending: pending.map((item) => item.title),
+              // 现成的汇总行：模型很容易只写「已并行完成」，把结果丢了（实测）。
+              digest: children
+                .map((item) => `- ${item.title}：${item.result || item.status}`)
+                .join("\n"),
+              hint: "交付时逐条带上上面的 digest，不要只说「已完成」。",
+            };
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1_500));
+        }
+      },
+    ),
+    tool(
+      "write_document",
+      "生成一份**能直接打开**的成品文档并挂到任务上：docx / xlsx / pptx。" +
+        "用户要 Word、Excel、PPT 时用它，不要只交一段 Markdown。" +
+        "docx/pptx 用 sections/slides；xlsx 用 sheets（第一行当表头）。生成后可以继续改，最后一个版本会替换同名文件。",
+      z.object({
+        format: z.enum(["docx", "xlsx", "pptx"]),
+        title: z.string().trim().min(1).max(120),
+        sections: z
+          .array(
+            z.object({
+              heading: z.string().trim().max(120).optional(),
+              paragraphs: z.array(z.string().max(4_000)).max(20).optional(),
+              bullets: z.array(z.string().max(500)).max(40).optional(),
+            }),
+          )
+          .max(30)
+          .optional(),
+        sheets: z
+          .array(
+            z.object({
+              name: z.string().trim().max(31),
+              rows: z.array(z.array(z.union([z.string().max(500), z.number()]))).max(500),
+            }),
+          )
+          .max(10)
+          .optional(),
+        slides: z
+          .array(
+            z.object({
+              title: z.string().trim().max(120),
+              bullets: z.array(z.string().max(300)).max(10).optional(),
+              notes: z.string().max(2_000).optional(),
+            }),
+          )
+          .max(30)
+          .optional(),
+      }),
+      async (spec) => {
+        const built = await buildDocument(spec);
+        const name = safeFileName(spec.title, built.ext);
+        // 同时写进容器工作区：交付闸门的 test -e 要能查到，用户也能在工作区里找到原文件。
+        if (service.config.computerEnabled && built.bytes.byteLength <= 4 * 1024 * 1024) {
+          try {
+            await service.computer.execute(
+              owner,
+              {
+                command: `printf %s '${built.bytes.toString("base64")}' | base64 -d > "/workspace/${name}"`,
+                cwd: "/workspace",
+              },
+              { signal: ctx.signal },
+            );
+          } catch (error) {
+            await ctx.event(
+              "step",
+              "文档已生成（没写进工作区）",
+              error instanceof Error ? error.message.slice(0, 120) : undefined,
+            );
+          }
+        }
+        const artifact = await service.artifact(
+          owner,
+          task,
+          "file",
+          name,
+          `${built.ext.toUpperCase()} · ${Math.max(1, Math.round(built.bytes.byteLength / 1024))} KB`,
+          artifactData(name, built),
+          `document:${name}`,
+        );
+        task = await ctx.checkpoint({
+          artifactIds: [...new Set([...task.artifactIds, artifact.id])],
+        });
+        await ctx.event("step", `生成 ${built.ext.toUpperCase()}`, name);
+        return {
+          file: name,
+          path: `/workspace/${name}`,
+          size: built.bytes.byteLength,
+          hint: "成品已挂到任务上；用户可以在卡片里直接打开或保存。交付时 evidence 写这个路径。",
+        };
       },
     ),
     tool(
@@ -332,6 +520,43 @@ export async function executeModelTask(
           .describe("完成的具体凭据：文件路径、HTTP 状态、命令输出摘要、掩码后的 key"),
       }),
       async ({ summary, evidence }) => {
+        // ── 交付闸门：能核对的先核对，核对不过就不许交付 ──
+        // 证据是模型的声明；这里把「说生成了某文件」变成一次真实的 test -e。
+        // 核对不了的（纯文字结论）不拦，但记成「未验证」——不假装通过。
+        const review = reviewEvidence(evidence);
+        const paths = review.paths.filter((path) => withinWorkspace(path));
+        if (paths.length > 0 && service.config.computerEnabled) {
+          const script = presenceScript(paths);
+          try {
+            const check = await service.computer.execute(
+              owner,
+              { command: script, cwd: "/workspace" },
+              { signal: ctx.signal },
+            );
+            const missing = missingFrom(check.stdout ?? "");
+            if (missing.length > 0)
+              return {
+                error:
+                  `证据对不上：工作区里没有 ${missing.join("、")}。` +
+                  `先确认文件真的写出来了，再调用 finish_task；不要拿没写成的路径交付。`,
+              };
+          } catch (error) {
+            // 电脑没开 / 容器不可用：核对不了不等于造假，标成未验证继续
+            await ctx.event(
+              "step",
+              "交付前核对跳过（电脑不可用）",
+              error instanceof Error ? error.message.slice(0, 120) : undefined,
+            );
+          }
+        }
+        const verification = review.verified && paths.length > 0 ? "verified" : "unverified";
+        await ctx.event(
+          "step",
+          verification === "verified" ? "交付（已核对产物）" : "交付（未验证）",
+          verification === "verified"
+            ? `核对 ${paths.length} 个路径`
+            : "证据只有文字结论，没有可核对的产物",
+        );
         // 统一记成 user：这是模型的**声明**，不是抓回来的观测。记成 web/file 会污染
         // 证据计数（实测把「读了两个网页」算成了四个）。
         const cited = evidence.map((line, index) => ({
@@ -352,6 +577,7 @@ export async function executeModelTask(
         task = await ctx.checkpoint({
           evidence: [...task.evidence, ...cited],
           artifactIds: [...new Set([...task.artifactIds, artifact.id])],
+          state: { ...task.state, verification },
         });
         outcome = await service.finish(task, ctx, summary);
         return { complete: true };
@@ -500,7 +726,8 @@ export async function executeModelTask(
   // 只有「在讲下一步要做什么」才拦。计划步骤没更新不算证据（模型经常忘了标），
   // 但一句话在讲「现在去取码」，那它就不是交付结果。
   if (text.trim() && !narratesNextStep) {
-    return service.finish(task, ctx, text);
+    // 没调 finish_task = 没有交付证据：不拦，但也不许标成「已验证」。
+    await ctx.checkpoint({ state: { ...task.state, verification: "unverified" } });
   }
   if (text.trim() && narratesNextStep && !hasEvidence && !substantial) {
     // 只有进度旁白：如实挂成「还没做完」，让用户看到的是进度而不是完成。
@@ -517,7 +744,10 @@ export async function executeModelTask(
       state: { ...task.state, lastUpdate: text },
     };
   }
-  if (text.trim()) return service.finish(task, ctx, text);
+  if (text.trim()) {
+    await ctx.checkpoint({ state: { ...task.state, verification: "unverified" } });
+    return service.finish(task, ctx, text);
+  }
   return {
     status: "waiting_input",
     question: "这一轮结束前没有拿到完成确认。给它一条后续指令即可继续。",

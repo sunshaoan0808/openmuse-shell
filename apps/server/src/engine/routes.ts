@@ -9,6 +9,7 @@ import type {
 import { AppError } from "../errors.ts";
 import { readActivities } from "../live-activity.ts";
 import { listPersonaTemplatesCached, personaSummary } from "./personas.ts";
+import { previewDocument } from "./preview.ts";
 import type { AgentService } from "./service.ts";
 
 const text = z.string().trim().min(1).max(4000);
@@ -89,6 +90,25 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     );
     if (!artifact) return c.json({ error: "没有这个产物" }, 404);
     return c.json(artifact);
+  });
+  // 预览：docx/xlsx/pptx 转成可读文本，手机上点开就能看，不必先保存再找应用
+  app.get("/artifacts/:id/preview", async (c) => {
+    const artifact = await service.db.get<{
+      data?: { base64?: string; mime?: string; path?: string; content?: string };
+    }>(c.get("owner"), "agent-artifacts", c.req.param("id"));
+    if (!artifact) return c.json({ error: "没有这个产物" }, 404);
+    const data = artifact.data ?? {};
+    if (typeof data.content === "string" && data.content.trim())
+      return c.json({
+        kind: "text",
+        text: data.content.slice(0, 20_000),
+        truncated: data.content.length > 20_000,
+      });
+    if (typeof data.base64 === "string" && data.base64)
+      return c.json(
+        await previewDocument(Buffer.from(data.base64, "base64"), data.mime ?? "", data.path ?? ""),
+      );
+    return c.json({ kind: "none", reason: "这个产物没有可预览的内容" });
   });
   app.post("/tasks", async (c) => {
     // 带 Idempotency-Key 的派活可以安全重试：同一个 key 只会产生一个任务
@@ -171,7 +191,6 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
       }),
     );
   });
-
 
   /** 分页取灵感（照 Muse 的 IdeaCardsPaginationJson） */
   app.get("/ideas", async (c) => {

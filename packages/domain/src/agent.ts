@@ -51,6 +51,13 @@ export interface AgentTask {
   error?: string | null;
   question?: string;
   artifactIds: string[];
+  /**
+   * 父任务 id（只在父自己拆出来的子任务上有）。
+   *
+   * 子任务不进顶层清单：它属于父那条线，父负责等、收、汇报——
+   * 照 OPC 的 children 收口语义（child 失败先由父消化，不直接砸到用户脸上）。
+   */
+  parentId?: string;
   /** 快照里附带：任务最近完成的一步（列表行显示"它刚做了什么"，照 Muse 的列表）。 */
   lastStep?: { kind: string; title: string; detail?: string; date: string };
 }
@@ -216,6 +223,8 @@ export interface AgentWorkspace {
 }
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
+  /** 只允许由服务端内部（spawn_tasks 工具）填；API 传了也只在父任务的拆分里生效。 */
+  parentId: z.string().trim().max(80).optional(),
   prompt: z.string().trim().min(1).max(12000),
   kind: z.enum(["agent", "document", "monitor", "finance", "plan"]).default("agent"),
   goalId: z.string().optional(),

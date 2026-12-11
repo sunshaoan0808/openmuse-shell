@@ -235,7 +235,8 @@ export class AgentService {
         : { ...task, activity };
     });
     return {
-      tasks: tasksWithSteps,
+      // 子任务不进顶层清单：父那条线负责收口，列表里只留父
+      tasks: tasksWithSteps.filter((task) => !task.parentId),
       goals,
       monitors,
       ideas,
@@ -280,6 +281,15 @@ export class AgentService {
     const input = createTaskSchema.parse(raw);
     if (input.goalId && !(await this.db.get(owner, "goals", input.goalId)))
       throw new AppError("找不到这个目标", 404);
+    // 子任务只允许一层：父可以是普通任务，父自己不能再有父。
+    // 不加这条，模型会拆出「孙任务」——等待链没有尽头，也说不清谁该收口。
+    let parentId: string | undefined;
+    if (input.parentId) {
+      const parent = await this.db.get<AgentTask>(owner, "tasks", input.parentId);
+      if (!parent) throw new AppError("找不到父任务", 404);
+      if (parent.parentId) throw new AppError("子任务不能再拆子任务", 409);
+      parentId = parent.id;
+    }
     const id = idempotencyKey ? hash(`task:${idempotencyKey}`) : randomUUID();
     const existing = await this.db.get<AgentTask>(owner, "tasks", id);
     if (existing) return existing;
@@ -326,6 +336,7 @@ export class AgentService {
       leaseId: null,
       leaseUntil: null,
       artifactIds: [],
+      ...(parentId ? { parentId } : {}),
     };
     await this.ensure(owner);
     await this.db.insertIfAbsent(owner, "tasks", task);
@@ -1467,8 +1478,18 @@ export class AgentService {
         });
       }
       if (!found.length) return 0;
+      // 工具已经登记过的文件不要重复收：write_document 会同时写工作区并挂 artifact，
+      // 这里再收一遍就会出两张一样的卡片（一张 mime 还是 octet-stream）。
+      const existing = await this.db.list<AgentArtifact>(owner, "agent-artifacts");
+      const covered = new Set(
+        existing
+          .filter((item) => item.taskId === task.id)
+          .map((item) => String((item.data as { path?: unknown })?.path ?? ""))
+          .filter(Boolean),
+      );
       const ids: string[] = [];
       for (const file of found) {
+        if (covered.has(file.path) || covered.has(`/workspace/${file.path}`)) continue;
         const isText =
           file.bytes <= 200_000 &&
           (file.mime.startsWith("text/") ||

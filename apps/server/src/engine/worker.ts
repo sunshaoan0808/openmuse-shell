@@ -34,6 +34,8 @@ export class TaskWorker {
   private ticking = false;
   private stopping = false;
   private active = new Map<string, AbortController>();
+  /** 正在跑的任务（测试与停机用 idle() 等它们收尾）。 */
+  private inflight = new Set<Promise<unknown>>();
   lastTickAt?: string;
   constructor(
     private readonly db: Store,
@@ -56,9 +58,9 @@ export class TaskWorker {
     this.stopping = false;
     this.timer = setInterval(() => {
       // Timer callbacks cannot await runs; each run owns its durable error state.
-      void this.tick().catch((error) => backgroundFailure("task worker tick", error));
+      void this.pass(false).catch((error) => backgroundFailure("task worker tick", error));
     }, this.options.pollMs ?? 1000);
-    void this.tick().catch((error) => backgroundFailure("initial task worker tick", error));
+    void this.pass(false).catch((error) => backgroundFailure("initial task worker tick", error));
   }
   async stop() {
     this.stopping = true;
@@ -70,7 +72,17 @@ export class TaskWorker {
   abort(taskId: string) {
     this.active.get(taskId)?.abort();
   }
-  async tick() {
+  /** 等这一轮派出去的都跑完。调度本身不等任务（否则一个长任务会堵住整条队列）。 */
+  async idle(): Promise<void> {
+    while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
+  }
+
+  /** 等这一轮任务跑完再返回（测试用；网关里的定时器走非阻塞的 pass(false)）。 */
+  async tick(): Promise<void> {
+    await this.pass(true);
+  }
+
+  private async pass(awaitRuns: boolean) {
     if (this.stopping) return;
     if (this.running)
       await this.db.put("system", "worker-status", {
@@ -115,9 +127,21 @@ export class TaskWorker {
           else if (action && ["awaiting_review", "executing"].includes(action.status)) continue;
         }
         eligible.push(record);
-        if (eligible.length === 3) break;
+        // 6 个：父拆 5 个子任务时，它们能和别的线一起跑，而不是排队等下一轮 tick
+        if (eligible.length === 6) break;
       }
-      await Promise.all(eligible.map(({ owner, value }) => this.run(owner, value)));
+      // 不 await：tick 只负责「发现 + 派发」，跑任务可能几十分钟。
+      // 之前这里 await Promise.all(...)，一个长任务就把整个 tick 按住，
+      // 期间新入队的任务（包括刚拆出来的子任务）全停在 queued。
+      for (const { owner, value } of eligible) {
+        const running = this.run(owner, value)
+          .catch((error) => backgroundFailure("task run", error))
+          .finally(() => this.inflight.delete(running));
+        this.inflight.add(running);
+
+        // tick()（测试）要等这一轮跑完；定时器走 pass(false)，不阻塞下一次扫描
+        if (awaitRuns) await Promise.allSettled([...this.inflight]);
+      }
     } finally {
       this.ticking = false;
     }
