@@ -139,6 +139,8 @@ export function workspacePath(path: string): string {
 }
 const inspectionSchema = z.object({
   Id: z.string(),
+  // 老版本 Docker / 测试里的桩数据可能没有这个字段
+  Image: z.string().optional(),
   Name: z.string(),
   Config: z.object({
     Image: z.string(),
@@ -207,6 +209,10 @@ export class ComputerService {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,250}$/.test(image))
       throw new AppError("COMPUTER_IMAGE 无效", 503);
     return image;
+  }
+  // 镜像重构建后 tag 不变、ID 变。只比 tag 会继续用老容器。
+  private async imageId() {
+    return (await this.checked(["image", "inspect", "--format", "{{.Id}}", this.image()])).trim();
   }
   private async checked(args: string[]) {
     const result = await this.docker(args, { timeoutMs: controlTimeout });
@@ -567,9 +573,21 @@ export class ComputerService {
   }
   private async running(owner: string) {
     this.enabled();
-    if (!(await this.inspect(owner))?.State.Running)
-      throw new AppError("先启动电脑，再使用它的终端或文件", 409);
-    return computerIdentity(this.config, owner).container;
+    const identity = computerIdentity(this.config, owner);
+    const existing = await this.inspect(owner);
+    if (!existing?.State.Running) throw new AppError("先启动电脑，再使用它的终端或文件", 409);
+    // 镜像重建后容器还挂在老镜像上：这条路径不经过 start()，
+    // 不补这一下，新装的工具永远「找不到」。
+    if (existing.Image && existing.Image !== (await this.imageId())) {
+      await this.checked(["container", "rm", "-f", identity.container]);
+      await this.start(owner);
+      // 刚 start 完的那一瞬间 inspect 仍可能报 false，等它真的跑起来
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if ((await this.inspect(owner))?.State.Running) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    return identity.container;
   }
   async execute(
     owner: string,

@@ -61,6 +61,7 @@ import {
   taskStatusLabel,
 } from "./labels";
 import type { HeroRect } from "./motion";
+import { loadPrefs, savePrefs, subscribePrefs } from "./prefs";
 import { ActivityScreen, ConnectionsScreen } from "./screens";
 import {
   Button,
@@ -2612,6 +2613,12 @@ export function AppsScreen() {
   const [showChatUpdates, setShowChatUpdates] = useState(data?.identity.showChatUpdates !== false);
   /** 绑定的角色 id；空串 = 不绑定（通用助手人格） */
   const [personaId, setPersonaId] = useState<string>(data?.identity.personaId || "");
+  // 本机偏好：助手回完一条就自动朗读（默认关）
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  useEffect(() => {
+    void loadPrefs().then((prefs) => setAutoSpeak(prefs.autoSpeak));
+    return subscribePrefs((prefs) => setAutoSpeak(prefs.autoSpeak));
+  }, []);
   const [personas, setPersonas] = useState<AgentPersonaSummary[]>([]);
   const [memory, setMemory] = useState("");
   const [error, setError] = useState("");
@@ -2715,6 +2722,19 @@ export function AppsScreen() {
         <>
           <Card style={{ gap: 10 }}>
             <SectionHeading title="你的智能体" />
+            <View style={[s.row, { justifyContent: "space-between", alignItems: "center" }]}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={s.heading}>自动朗读</Text>
+                <Text style={s.muted}>助手回完一条就用语音读出来（一次最多 1200 字）</Text>
+              </View>
+              <Button
+                small
+                primary={autoSpeak}
+                onPress={() => void savePrefs({ autoSpeak: !autoSpeak })}
+              >
+                {autoSpeak ? "开" : "关"}
+              </Button>
+            </View>
             <View style={[s.row, { gap: 16, justifyContent: "center", marginBottom: 12 }]}>
               {(["sky", "sand", "lilac"] as const).map((item) => (
                 <Pressable

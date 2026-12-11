@@ -4,7 +4,7 @@
  * 目标不是「还原排版」，是让用户在手机上**点开就能看内容**，不用先保存再找系统应用。
  * 真要看排版，卡片上仍然有「保存 / 打开」。
  *
- * pdf 不做：没有纯 JS 的文本抽取库；硬上会把 PDF.js 整套拉进来。
+ * pdf：pdf-parse（v2 的 PDFParse）抽正文；扫描件抽不出字，如实说去用 OCR。
  */
 import JSZip from "jszip";
 
@@ -48,6 +48,19 @@ async function previewXlsx(bytes: Buffer): Promise<string> {
     lines.push("");
   });
   return lines.join("\n");
+}
+
+async function previewPdf(bytes: Buffer): Promise<string> {
+  const { PDFParse } = await import("pdf-parse");
+  const parser = new PDFParse({ data: new Uint8Array(bytes) });
+  try {
+    const result = await parser.getText();
+    const text = String(result.text ?? "").replace(/\n-- \d+ of \d+ --/g, "");
+    if (!text.trim()) throw new Error("这份 PDF 没有文字层（大概是扫描件），用 ocr_image 读");
+    return text;
+  } finally {
+    await parser.destroy().catch(() => undefined);
+  }
 }
 
 async function previewPptx(bytes: Buffer): Promise<string> {
@@ -94,7 +107,7 @@ export async function previewDocument(
     if (mime.startsWith("text/") || /\.(md|txt|csv|json|html)$/i.test(lower))
       return { kind: "text", ...clip(bytes.toString("utf8")) };
     if (mime === "application/pdf" || lower.endsWith(".pdf"))
-      return { kind: "none", reason: "PDF 先在本地打开看，应用内预览还没做" };
+      return { kind: "text", ...clip(await previewPdf(bytes)) };
     return { kind: "none", reason: "这种格式暂时只能保存到本地看" };
   } catch (error) {
     return {

@@ -86,6 +86,7 @@ import { MAX_ATTACHMENTS, MAX_MESSAGE_CHARS, messageCounterLabel, tooLargeMessag
 import { ComposerLinkPreview } from "./link-preview";
 import { MailToolCard } from "./mail-tool-card";
 import { type HeroRect, usePressScale, usePulse } from "./motion";
+import { loadPrefs, subscribePrefs } from "./prefs";
 import { RECLAIM_GRACE_MS, shouldReclaimRun } from "./run-watchdog";
 import { RunningTasks } from "./running-tasks";
 import { SearchToolCard } from "./search-tool-card";
@@ -1424,6 +1425,33 @@ export function ChatScreen({
     speech.toggle();
   }
   const messages = agent.messages || [];
+  // 自动朗读：只读「新到的一条」，首屏历史不读；同一条只读一次。
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const spokenRef = useRef<Set<string>>(new Set());
+  const speakArmedRef = useRef(false);
+  useEffect(() => {
+    void loadPrefs().then((prefs) => setAutoSpeak(prefs.autoSpeak));
+    return subscribePrefs((prefs) => setAutoSpeak(prefs.autoSpeak));
+  }, []);
+  useEffect(() => {
+    if (!autoSpeak) return;
+    const body = (message: { content?: unknown }) =>
+      typeof message.content === "string" ? message.content.trim() : "";
+    const last = [...messages].reverse().find((m) => m.role === "assistant" && body(m));
+    if (!last) return;
+    const id = String((last as { id?: string }).id ?? "");
+    if (!id || spokenRef.current.has(id)) return;
+    spokenRef.current.add(id);
+    // 第一次只登记，不朗读：否则一进会话就把最后一条历史读出来
+    if (!speakArmedRef.current) {
+      speakArmedRef.current = true;
+      return;
+    }
+    void speakText({ apiUrl: apiUrl(), token: api.token, text: body(last) }).catch(() => {
+      // 朗读失败不打断对话
+    });
+  }, [messages, autoSpeak, api.token]);
+
   const latestPanelId = latestJevPanelId(messages, threadId);
   const latestUserIndex = messages.reduce(
     (last, message, index) => (message.role === "user" ? index : last),

@@ -1490,6 +1490,8 @@ export class AgentService {
       const ids: string[] = [];
       for (const file of found) {
         if (covered.has(file.path) || covered.has(`/workspace/${file.path}`)) continue;
+        // 隐藏目录/文件不进成品：LibreOffice 把 fontconfig/dconf 缓存写进 HOME（=/workspace）
+        if (file.path.split("/").some((part) => part.startsWith("."))) continue;
         const isText =
           file.bytes <= 200_000 &&
           (file.mime.startsWith("text/") ||

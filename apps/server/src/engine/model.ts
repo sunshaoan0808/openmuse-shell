@@ -507,6 +507,85 @@ export async function executeModelTask(
       },
     ),
     tool(
+      "convert_document",
+      "在工作区里转换文档格式（LibreOffice）：Office → PDF 最常用，也支持 PDF → docx/xlsx/pptx（尽力而为）。" +
+        "转换结果会挂成成品，用户可以直接打开。",
+      z.object({
+        path: z.string().trim().min(1).max(400),
+        format: z.enum(["pdf", "docx", "xlsx", "pptx"]).default("pdf"),
+      }),
+      async ({ path: file, format }) => {
+        const command = [
+          "mkdir -p /workspace/converted",
+          `HOME=/tmp soffice --headless --convert-to ${format} --outdir /workspace/converted "${file}" >/tmp/soffice.log 2>&1`,
+          `OUT=$(ls -1 /workspace/converted/*.${format} 2>/dev/null | head -1)`,
+          `if [ -n "$OUT" ]; then echo "FILE:$OUT"; base64 -w0 "$OUT"; else echo "NONE"; tail -5 /tmp/soffice.log; fi`,
+        ].join("; ");
+        const result = await service.computer.execute(
+          owner,
+          { command, cwd: "/workspace" },
+          { signal: ctx.signal },
+        );
+        const [head, ...rest] = result.stdout.trim().split("\n");
+        if (!head?.startsWith("FILE:"))
+          throw new Error(
+            `转换失败：${rest.join(" ").slice(0, 200) || result.stderr.slice(0, 200)}`,
+          );
+        const outPath = head.slice(5);
+        const bytes = Buffer.from(rest.join(""), "base64");
+        const name = outPath.split("/").pop() ?? `converted.${format}`;
+        const mime =
+          format === "pdf"
+            ? "application/pdf"
+            : `application/vnd.openxmlformats-officedocument.${format === "docx" ? "wordprocessingml.document" : format === "xlsx" ? "spreadsheetml.sheet" : "presentationml.presentation"}`;
+        const artifact = await service.artifact(
+          owner,
+          task,
+          "file",
+          name,
+          `${format.toUpperCase()} · ${Math.max(1, Math.round(bytes.byteLength / 1024))} KB`,
+          { path: outPath, mime, size: bytes.byteLength, base64: bytes.toString("base64") },
+          `document:${name}`,
+        );
+        task = await ctx.checkpoint({
+          artifactIds: [...new Set([...task.artifactIds, artifact.id])],
+        });
+        await ctx.event("step", `转换 ${format.toUpperCase()}`, name);
+        return { file: name, path: outPath, size: bytes.byteLength };
+      },
+    ),
+
+    tool(
+      "ocr_image",
+      "离线 OCR：读图片或 PDF 里的文字（tesseract，默认中文+英文）。图片里的表格/截图先 OCR 再整理，比让视觉模型认字准。",
+      z.object({
+        path: z.string().trim().min(1).max(400),
+        lang: z.enum(["chi_sim+eng", "eng"]).default("chi_sim+eng"),
+        pages: z.number().int().min(1).max(10).default(5),
+      }),
+      async ({ path: file, lang, pages }) => {
+        const isPdf = file.toLowerCase().endsWith(".pdf");
+        const command = isPdf
+          ? [
+              "rm -rf /tmp/ocr && mkdir -p /tmp/ocr",
+              `pdftoppm -r 200 -png -f 1 -l ${pages} "${file}" /tmp/ocr/page`,
+              'for f in /tmp/ocr/page*.png; do echo "=== $f"; tesseract "$f" stdout -l ' +
+                `${lang} 2>/dev/null; done`,
+            ].join("; ")
+          : `tesseract "${file}" stdout -l ${lang} 2>/dev/null`;
+        const result = await service.computer.execute(
+          owner,
+          { command, cwd: "/workspace" },
+          { signal: ctx.signal },
+        );
+        const text = result.stdout.trim();
+        if (!text)
+          throw new Error(`没识别出文字（${result.stderr.slice(0, 120) || "图片可能是空的"}）`);
+        await ctx.event("step", "OCR", `${text.length} 字`);
+        return { text: text.slice(0, 20_000), length: text.length };
+      },
+    ),
+    tool(
       "finish_task",
       "Finish only when the requested outcome is actually achieved. evidence is required and must be concrete (file path, HTTP status, command output, masked key). If you cannot cite evidence, the work is not done — do not call this.",
       z.object({
