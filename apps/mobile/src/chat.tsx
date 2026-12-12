@@ -87,7 +87,7 @@ import { ComposerLinkPreview } from "./link-preview";
 import { MailToolCard } from "./mail-tool-card";
 import { type HeroRect, usePressScale, usePulse } from "./motion";
 import { loadPrefs, subscribePrefs } from "./prefs";
-import { RECLAIM_GRACE_MS, shouldReclaimRun } from "./run-watchdog";
+import { RECLAIM_GRACE_MS, isOwnedTerminalTurn, shouldReclaimRun } from "./run-watchdog";
 import { RunningTasks } from "./running-tasks";
 import { SearchToolCard } from "./search-tool-card";
 import { speakText } from "./speak";
@@ -801,7 +801,12 @@ export function ChatScreen({
    * 按游标拉增量（Telegram 那套 offset）：重开 App 时把断线期间写完的回复补回来，
    * 同时用"服务端已存到哪些消息"给本地待发队列清账（ACK）。
    */
-  const [lastTurn, setLastTurn] = useState<{ status: string; error?: string } | null>(null);
+  const [lastTurn, setLastTurn] = useState<{
+    status: string;
+    error?: string;
+    userMessageId?: string;
+    startedAt?: string;
+  } | null>(null);
   // 顶栏状态行跟着聊天的真实状态走：出错/被中断时，顶栏不许再说"正在搜索网页…"
   // （顶栏读的是服务端的实时活动；客户端把流断了它并不知道 —— 真机上撞到过）
   useEffect(() => {
@@ -823,7 +828,10 @@ export function ChatScreen({
   // 之后每条消息都被 flush 的守卫挡回去 —— 真机表现就是"第二条永远排队中"、服务端收不到请求。
   // 判据见 run-watchdog.ts（用服务端的 turn 记录，它是权威）。
   useEffect(() => {
-    if (!shouldReclaimRun(agent.isRunning, lastTurn?.status)) return;
+    // 必须是「我这一轮」的终态才算：上一轮的 succeeded 会把刚开始的这一轮当成
+    // 「服务端已结束」，6 秒后发 stop 把正在生成的回答掐断（实测停在「卸钗松鬓」）。
+    if (!agent.isRunning) return;
+    if (!isOwnedTerminalTurn(lastTurn, currentRunMessageId.current, runStartedAt.current)) return;
     const timer = setTimeout(() => {
       // stopAgent 在这里只是复位客户端状态机：服务端那一轮早就跑完了，停止请求是幂等的
       try {
