@@ -1,3 +1,9 @@
+import {
+  findRecurringIntents,
+  findRecurringTaskKinds,
+  findSchedulingCandidates,
+  type ChatMessageLike,
+} from "./idea-sources.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
@@ -1181,6 +1187,71 @@ export class AgentService {
         }）做准备：翻相关邮件和资料，列一份准备清单；缺的关键信息先问我。`,
         kind: "agent",
         input: { eventId: event.id },
+        status: "new",
+        createdAt: date(),
+      } satisfies Idea);
+    }
+
+    // 任务与聊天里长出来的灵感。Muse 的灵感卡从连接器（connectionIds）长，
+    // 我们再加上「你自己反复做过/问过的事」——那才是这个账号真正的上下文。
+    const recentTasks = await this.db.list<AgentTask>(owner, "tasks");
+    for (const routine of findRecurringTaskKinds(recentTasks, nowMs).slice(0, 2)) {
+      const sample = routine.titles[0] || routine.kind;
+      await this.upsertIdea(owner, {
+        id: hash(`routine:${routine.kind}:${routine.count}`),
+        title: `「${sample.slice(0, 16)}」这类事，做成常规吧`,
+        reason: `过去一周同类任务跑了 ${routine.count} 次。设成定时任务或技能后，不用每次重新交代。`,
+        evidence: routine.titles.map((title, index) => ({
+          id: `task-${routine.kind}-${index}`,
+          kind: "user" as const,
+          title: title || "已完成的任务",
+          excerpt: "这是你最近派过的同类任务",
+        })),
+        prompt: `把这件反复做的事固化成常规：先总结我最近几次的要求，再给出定时任务或技能的具体做法，缺的偏好先问我。`,
+        kind: routine.kind as Idea["kind"],
+        input: { routine: routine.kind },
+        status: "new",
+        createdAt: date(),
+      } satisfies Idea);
+    }
+
+    // 最近 200 条聊天：反复问的领域 → 建议变成固定汇报。
+    const conversations = await this.db.list<{ id: string; messages?: ChatMessageLike[] }>(
+      owner,
+      "conversations",
+    );
+    const chatMessages = conversations.flatMap((conversation) => conversation.messages ?? []).slice(-200);
+    for (const intent of findRecurringIntents(chatMessages).slice(0, 2)) {
+      await this.upsertIdea(owner, {
+        id: hash(`intent:${intent.key}`),
+        title: `「${intent.label}」你最近问了 ${intent.count} 次，要不要固定下来`,
+        reason: `聊天里反复出现${intent.label}相关的问题。可以做成每天固定的汇报，省得每次再问。`,
+        evidence: [
+          {
+            id: `chat-${intent.key}`,
+            kind: "user" as const,
+            title: `${intent.label}相关的问题`,
+            excerpt: intent.sample.slice(0, 80),
+          },
+        ],
+        prompt: `把「${intent.label}」做成常规：每天固定时间整理一次要点发我，时间你定，缺的偏好先问我。`,
+        kind: "monitor",
+        input: { intent: intent.key },
+        status: "new",
+        createdAt: date(),
+      } satisfies Idea);
+    }
+
+    // 说过「每天/提醒我」但没落成任务的句子 → 建议设成提醒。
+    for (const text of findSchedulingCandidates(chatMessages)) {
+      await this.upsertIdea(owner, {
+        id: hash(`schedule:${text}`),
+        title: `你提过「${text.slice(0, 18)}」，要不要设成提醒`,
+        reason: "这句话里有时间或频次的意图，但还没有对应的提醒或定时任务。",
+        evidence: [{ id: `chat-schedule-${hash(text).slice(0, 8)}`, kind: "user" as const, title: "你说过的话", excerpt: text.slice(0, 80) }],
+        prompt: `把我说的「${text.slice(0, 40)}」设成提醒或定时任务，具体时间和频率先跟我确认。`,
+        kind: "agent",
+        input: { scheduling: text.slice(0, 40) },
         status: "new",
         createdAt: date(),
       } satisfies Idea);

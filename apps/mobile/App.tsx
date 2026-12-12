@@ -780,12 +780,8 @@ function WorkspaceShell({
                     paddingHorizontal: 6,
                     paddingVertical: 5,
                     borderRadius: 16,
-                    backgroundColor: busy ? colors.card : "transparent",
-                    shadowColor: "#000",
-                    shadowOpacity: busy ? 0.08 : 0,
-                    shadowRadius: 10,
-                    shadowOffset: { width: 0, height: 3 },
-                    elevation: busy ? 6 : 0,
+                    // 纯悬浮：不要卡片底色和投影，可读性靠文字阴影
+                    backgroundColor: "transparent",
                   }}
                 >
                   <Mascot size={30} variant={data?.identity.avatar} />
@@ -798,7 +794,10 @@ function WorkspaceShell({
                         fontSize: 11,
                         lineHeight: 14,
                         textAlign: "center",
-                        color: colors.muted,
+                        color: colors.text,
+                        textShadowColor: "rgba(255,255,255,0.9)",
+                        textShadowOffset: { width: 0, height: 0 },
+                        textShadowRadius: 4,
                       }}
                     >
                       {status}
