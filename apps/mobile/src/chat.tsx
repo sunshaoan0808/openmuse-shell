@@ -801,11 +801,14 @@ export function ChatScreen({
    * 按游标拉增量（Telegram 那套 offset）：重开 App 时把断线期间写完的回复补回来，
    * 同时用"服务端已存到哪些消息"给本地待发队列清账（ACK）。
    */
+  const retryingRef = useRef(false);
   const [lastTurn, setLastTurn] = useState<{
     status: string;
     error?: string;
     userMessageId?: string;
     startedAt?: string;
+    /** 服务端还在后台重试：界面保持「输出中」，不报错 */
+    retrying?: boolean;
   } | null>(null);
   // 顶栏状态行跟着聊天的真实状态走：出错/被中断时，顶栏不许再说"正在搜索网页…"
   // （顶栏读的是服务端的实时活动；客户端把流断了它并不知道 —— 真机上撞到过）
@@ -847,7 +850,13 @@ export function ChatScreen({
     const result = await api.request<{
       messages: Message[];
       seq: number;
-      turn?: { status: string; error?: string } | null;
+      turn?: {
+        status: string;
+        error?: string;
+        userMessageId?: string;
+        startedAt?: string;
+        retrying?: boolean;
+      } | null;
       /** 已撤回的消息 id（服务端每次都全量带上）：合并时把本地副本清掉，不复活 */
       tombstones?: string[];
     }>(
@@ -861,6 +870,11 @@ export function ChatScreen({
     await saveCursor(threadId, result.seq ?? 0);
     for (const id of acknowledgedIds(incoming)) queue.remove(id);
     setLastTurn(result.turn ?? null);
+    // 服务端在后台重试：界面保持「输出中」（busy），用户不该看到「重试中」或红条。
+    // 重试成功/彻底失败后 turn 会重新变成别的状态，那时再把忙碌态放下。
+    retryingRef.current = result.turn?.status === "failed" && result.turn.retrying === true;
+    if (result.turn?.status === "failed" && result.turn.retrying) setBusy(true);
+    else if (result.turn && result.turn.status !== "running") setBusy(false);
     // 续跑在服务端补出来的回答也算「这一轮好了」：把上一次的报错收掉。
     // 之前只在下次发送时才 setError("")，于是界面上会一直挂着「上一轮出错了」，
     // 而答案其实已经在上面的气泡里了（真机现场）。
@@ -876,8 +890,11 @@ export function ChatScreen({
   // 所以「上一轮失败/中断」时每 5 秒补一次游标，把续跑出来的回答收进来；
   // 一旦 lastTurn 变成别的状态，这个定时器自己就撤了。
   useEffect(() => {
-    if (busy || agent.isRunning || !lastTurn) return;
+    if (agent.isRunning || !lastTurn) return;
     if (!["failed", "interrupted"].includes(lastTurn.status)) return;
+    // 重试期间 busy 会被人为保持为 true（界面显示「输出中」），这条补拉不能因此停掉，
+    // 否则续跑出来的回答永远进不来。
+    if (busy && !lastTurn.retrying) return;
     const timer = setInterval(() => void syncConversation().catch(() => {}), 5000);
     return () => clearInterval(timer);
   }, [busy, agent.isRunning, lastTurn, syncConversation]);
@@ -1084,7 +1101,8 @@ export function ChatScreen({
           setSaveError(`这一轮没能同步到服务器：${e instanceof Error ? e.message : String(e)}`);
         } finally {
           runLock.current = false;
-          setBusy(false);
+          // 服务端还在后台重试：别把「输出中」收掉，否则会闪一下错误界面
+          if (!retryingRef.current) setBusy(false);
         }
       }
     },
