@@ -1,6 +1,6 @@
 # 交接文档：把「派单 + 验收」交给 HK VPS
 
-> 交接时间：2026-10-15 · 交出方：oci6-tokyo（`10.7.0.6`）上的 agent · 接手方：HK VPS（`10.7.0.3`，`ssh main`）
+> 交接时间：2026-10-15 · 交出方：oci6-tokyo（`192.0.2.6`）上的 agent · 接手方：HK VPS（`192.0.2.3`，`ssh main`）
 > 目的：**从 HK VPS 侧接手对 OpenMuse 的派单与验收**。本文只写事实、配方与纪律，不写凭据值。
 
 ---
@@ -9,7 +9,7 @@
 
 - 项目：`/home/ubuntu/openmuse`（分支 `apk/preview`，fork `sunshaoan0808/openmuse`），线上服务 `openmuse.service`（tsx 直跑 `apps/server/src`，公网 `https://openmuse.claw.ssan.me`）。
 - 被派单的 agent：`deepseek-harness`（dsh），本机 `127.0.0.1:3080`（`dsh-web.service`），CLI 在 `/home/ubuntu/deepseek-harness/apps/cli/lib/bin.js`。
-- 模型上游：自建 zen 网关 `10.7.0.1:9527`（入口就是 HK VPS 上那台 `zen-free-gateway` 容器）。
+- 模型上游：自建 zen 网关 `192.0.2.1:9527`（入口就是 HK VPS 上那台 `zen-free-gateway` 容器）。
 - 当前进度：nanoMuse 机制落地 **P0 / P1a / P1b / P1c / P1d / P2a / P2b 全部合入**（提交号见 §6），下批清单见 §7。
 - 一句话纪律：**派单只是开始，门禁才是交付；agent 的"任务完成"不算证据**（详 §4）。
 
@@ -19,12 +19,12 @@
 
 | 角色 | 位置 | 备注 |
 |---|---|---|
-| 主开发机 | oci6-tokyo `10.7.0.6`（aarch64, 4vCPU/24GB, 无 `/dev/kvm`） | 跑 openmuse 服务、dsh、dsh-web |
-| 网关机 | HK VPS `10.7.0.3`（x86_64） | `zen-free-gateway` 容器 + gatus；`ssh main` 从 oci6 直连 |
-| 网关入口 | `10.7.0.1:9527` | **实测就是转发到 `.3` 上那个容器**（`/health` 自报逐字一致） |
-| Mesh | WireGuard `10.7.0.0/24` | `.1` center / `.3` HK / `.5` jp / `.6` oci / `.7` amd |
+| 主开发机 | oci6-tokyo `192.0.2.6`（aarch64, 4vCPU/24GB, 无 `/dev/kvm`） | 跑 openmuse 服务、dsh、dsh-web |
+| 网关机 | HK VPS `192.0.2.3`（x86_64） | `zen-free-gateway` 容器 + gatus；`ssh main` 从 oci6 直连 |
+| 网关入口 | `192.0.2.1:9527` | **实测就是转发到 `.3` 上那个容器**（`/health` 自报逐字一致） |
+| Mesh | WireGuard `192.0.2.0/24` | `.1` center / `.3` HK / `.5` jp / `.6` oci / `.7` amd |
 
-- 通道：oci6 → `ssh main`（root，走 wg0，key 在 oci6 的 `~/.ssh/id_ed25519`）；HK VPS → oci6：`ssh -i /root/.ssh/oci6_hermes ubuntu@10.7.0.6`。
+- 通道：oci6 → `ssh main`（root，走 wg0，key 在 oci6 的 `~/.ssh/id_ed25519`）；HK VPS → oci6：`ssh -i /root/.ssh/oci6_hermes ubuntu@192.0.2.6`。
 - 凭据（**只按路径取，不要打印**）：zen 客户端 key 在 oci6 的 `~/.zen-keys.env`（600）；dsh 的 `ZEN_CLIENT_KEY` 走 `/etc/dsh-web.env`（600）；OpenMuse 的 `.env`（600）。
 - 网关管理口：`.3` 本机 `127.0.0.1:1878/hang`（挂起队列 + 生效配置）。
 
@@ -36,7 +36,7 @@
    落点：`cp -a /home/ubuntu/openmuse /home/ubuntu/openmuse-dshN`，在副本里干。本机现有 `openmuse-dsh`、`openmuse-dsh2`（**每次新单先 `git fetch /home/ubuntu/openmuse apk/preview && git reset --hard FETCH_HEAD`**）。
 2. **先测基线**：`cd <副本> && pnpm test`，把数字写进单子（当前主仓基线 **739/739**）。交付后逐数比对，**数字不变 = 拿零覆盖冒充完成**。
 3. **工作单写成仓库内文件**：`docs/任务单-openmuse-<编号>.md`，派单提示词只给路径 + 复述红线。
-4. **patch 文件必须钉两件事**：路由 `baseURL: http://10.7.0.1:9527/v1` + `streamIdleTimeoutMs`。
+4. **patch 文件必须钉两件事**：路由 `baseURL: http://192.0.2.1:9527/v1` + `streamIdleTimeoutMs`。
    看门狗取值按"上游最坏可读结局"来定：网关挂起窗口已收到 ~30s（§8），所以 **45s 够**；写 120s 等于每撞一次白等 2 分钟。
 
 ---
@@ -58,7 +58,7 @@ cat > "$W/pXX.patch.yml" <<'EOF'
         displayName: Zen
         api: openai-completions
         apiKeyEnv: ZEN_CLIENT_KEY
-        baseURL: http://10.7.0.1:9527/v1
+        baseURL: http://192.0.2.1:9527/v1
         defaultContextWindow: 262144
         defaultMaxTokens: 32768
         streamIdleTimeoutMs: 45000
@@ -123,7 +123,7 @@ python3 <本文档同目录分发的 harness_session_metrics.py> \
 
 ```bash
 python3 <本文档同目录分发的 stream_toolcall_probe.py> \
-  --gateway http://10.7.0.1:9527/v1 --key "$(grep ZEN_CLIENT_KEY /home/ubuntu/.zen-keys.env | cut -d= -f2)" \
+  --gateway http://192.0.2.1:9527/v1 --key "$(grep ZEN_CLIENT_KEY /home/ubuntu/.zen-keys.env | cut -d= -f2)" \
   --models nvidia/nemotron-3-ultra-550b-a55b meta/muse-glimmer-30b deepseek-v4.1-flash-free muse-spark-1.3-contributor-free
 ```
 

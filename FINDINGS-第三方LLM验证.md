@@ -28,7 +28,7 @@
 ```
 AGENT_BACKEND=model
 MODEL=openai/mimo-v2.5-free
-OPENAI_BASE_URL=http://10.7.0.1:9527/v1
+OPENAI_BASE_URL=http://192.0.2.1:9527/v1
 ```
 派任务（kind=agent）→ **模型真的回了**：
 - 第 1 次：`我是 OpenMuse，一个专属的个人代理助手。`
