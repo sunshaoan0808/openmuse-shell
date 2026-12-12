@@ -35,6 +35,10 @@ export interface StoredTurn {
   finishedAt?: string;
   /** 由本模块维护：已续跑次数与最近一次时间 */
   resumeCount?: number;
+  /** 还在后台重试（客户端据此保持「输出中」） */
+  retrying?: boolean;
+  /** 这一轮由哪条用户消息触发（续跑计数按它记账） */
+  userMessageId?: string;
   lastResumeAt?: number;
   /** 这一轮写进会话的助手消息（失败轮是半截回答，续跑前要摘掉） */
   producedMessageIds?: string[];
@@ -72,7 +76,10 @@ export function decideResume(input: {
   if (turn.status !== "failed" && turn.status !== "interrupted") {
     return { resume: false, reason: `turn 状态是 ${String(turn.status)}，不是失败/中断` };
   }
-  if (!unanswered) return { resume: false, reason: "最后一条用户消息已经有回复" };
+  // 半截回答也会落成一条助手消息，`unanswered` 因此是 false —— 但这类轮的
+  // producedMessageIds 会在续跑前被摘掉，所以只要 turn 标着 retrying，照样该重试。
+  if (!unanswered && turn.retrying !== true)
+    return { resume: false, reason: "最后一条用户消息已经有回复" };
   const attempts = turn.resumeCount ?? 0;
   if (attempts >= MAX_RESUME_ATTEMPTS) {
     return { resume: false, reason: `已续跑 ${attempts} 次，不再重试` };
@@ -239,15 +246,39 @@ export async function scanUnfinishedTurns(
       .catch(() => null);
     let messages = (conversation?.messages ?? []) as Record<string, unknown>[];
 
-    const decision = decideResume({ turn, unanswered: unansweredUserMessage(messages), now });
+    // 续跑次数单独记账：续跑跑完会写一条新 turn（resumeCount 被重置），
+    // 只靠 turn 上的字段会导致「每次都算第 1 次」——实测一分钟一次无限重试。
+    const attemptKey = `resume:${threadId}:${turn.userMessageId ?? turn.id}`;
+    const counter = await deps.store
+      .get<{ id: string; count: number }>(owner, "resume-attempts", attemptKey)
+      .catch(() => null);
+    const attemptsSoFar = Math.max(turn.resumeCount ?? 0, counter?.count ?? 0);
+
+    const decision = decideResume({
+      turn: { ...turn, resumeCount: attemptsSoFar },
+      unanswered: unansweredUserMessage(messages),
+      now,
+    });
     if (!decision.resume) {
+      // 重试用尽：把「还在后台重试」摘掉，换成一句人话。否则客户端永远显示「输出中」。
+      const exhausted = attemptsSoFar >= MAX_RESUME_ATTEMPTS;
+      if (exhausted && turn.retrying) {
+        await deps.store
+          .put(owner, "turns", {
+            ...turn,
+            retrying: false,
+            error: `这轮没答完，后台重试了 ${MAX_RESUME_ATTEMPTS} 次仍然失败`,
+          })
+          .catch(() => {});
+      }
       result.skipped.push({ threadId, reason: decision.reason });
       continue;
     }
 
     // 先落盘再发：即使这一发失败/进程挂掉，次数也被记下了，不会无限重试
-    const attempt = (turn.resumeCount ?? 0) + 1;
+    const attempt = attemptsSoFar + 1;
     try {
+      await deps.store.put(owner, "resume-attempts", { id: attemptKey, count: attempt });
       await deps.store.put(owner, "turns", { ...turn, resumeCount: attempt, lastResumeAt: now });
     } catch {
       result.skipped.push({ threadId, reason: "写续跑次数失败" });

@@ -192,6 +192,8 @@ export type ChatTurn = {
   userMessageId?: string;
   /** 这一轮写进会话的助手消息 id；失败续跑前要把这些半截回答摘掉，避免同一问题出现两条回复。 */
   producedMessageIds?: string[];
+  /** 这一轮还会在后台自动重试：客户端据此保持「输出中」，不要把重试当错误报给用户。 */
+  retrying?: boolean;
 };
 
 export function newTurn(
@@ -216,6 +218,7 @@ export function finishTurn(
     error?: string;
     now: string;
     producedMessageIds?: string[];
+    retrying?: boolean;
   },
 ): ChatTurn {
   return {
@@ -223,6 +226,7 @@ export function finishTurn(
     status: outcome.status,
     error: outcome.error?.slice(0, 300),
     finishedAt: outcome.now,
+    ...(outcome.retrying ? { retrying: true } : { retrying: false }),
     ...(outcome.producedMessageIds?.length
       ? { producedMessageIds: outcome.producedMessageIds }
       : {}),
@@ -344,6 +348,7 @@ export function assembleTurnMessages(events: AgUiLikeEvent[], now: string): Stor
 export function turnOutcome(events: AgUiLikeEvent[]): {
   status: ChatTurn["status"];
   error?: string;
+  retrying?: boolean;
 } {
   // 重复投递被 runner 丢掉时会回一个 CUSTOM 标记：这一轮本来就不该跑，
   // 记成 failed 会触发自动续跑，续跑又撞上重复 —— 按成功收口。
@@ -383,7 +388,7 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
       events: events.length,
       types: [...new Set(events.map((event) => event.type))].join(","),
     });
-    return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑" };
+    return { status: "failed", error: "上游没有返回任何内容，已安排自动续跑", retrying: true };
   }
   // 流提前收尾会把半句话当答案存下来（实测一条回答停在「**这类」）。
   // 判据：中文为主的回答、超过 120 字、末尾不是任何收尾标点 —— 按失败重来，
@@ -392,8 +397,13 @@ export function turnOutcome(events: AgUiLikeEvent[]): {
   const endsCleanly = /[。！？!?….:：;；,，、)"'”』】）》*`~\]]$/.test(body);
   const mostlyChinese = (body.match(/[\u4e00-\u9fff]/g)?.length ?? 0) > body.length * 0.3;
   if (body.length > 120 && mostlyChinese && !endsCleanly)
-    return { status: "failed", error: "回答中途断了（上游提前结束），已安排重新生成" };
-  if (!spoke) return { status: "failed", error: "这一轮只调了工具、没有给出回答，已安排自动续跑" };
+    return { status: "failed", error: "回答中途断了（上游提前结束），已安排重新生成", retrying: true };
+  // 中文回答停在汉字上（既不是标点也不是收尾符号）= 被切断，短文本同样算。
+  // 实测一条 73 字的回答停在「卸钗松鬓」，旧阈值（>120 字）把它当成功存了下来。
+  if (body.length > 24 && mostlyChinese && !endsCleanly && /[\u4e00-\u9fff]$/.test(body))
+    return { status: "failed", error: "回答中途断了（上游提前结束），已安排重新生成", retrying: true };
+  if (!spoke)
+    return { status: "failed", error: "这一轮只调了工具、没有给出回答，已安排自动续跑", retrying: true };
   // 临时诊断：本轮服务端到底收了多少字（对照客户端存下来的长度，判断是模型停了还是被覆盖）
   console.error({
     context: { phase: "turn-outcome" },

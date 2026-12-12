@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { EventType, type RunAgentInput } from "@ag-ui/core";
 import { defineTool } from "@copilotkit/runtime/v2";
 import { z } from "zod";
@@ -20,6 +22,7 @@ import { buildSkillIndex, listSkills, readSkill, writeSkill } from "./skills.ts"
 import { tanstackAgent } from "./tanstack-agent.ts";
 import { toolsOnDemand } from "./tool-gateway.ts";
 import { forAgUi } from "./tool-kit.ts";
+import { mcpTools } from "./mcp-tools.ts";
 import { recordUsage, type UsageEvent } from "./usage.ts";
 import type { TaskContext } from "./worker.ts";
 
@@ -36,6 +39,87 @@ const CORE_TOOL_NAMES = new Set([
   "browse_web",
   "page_elements",
 ]);
+
+/**
+ * 可以安全去重的只读工具：同一轮里用完全相同的参数再调一次，结果不会变。
+ * 这类重复调用正是「反复抓同一页」的来源，直接挡掉比截断更省。
+ */
+export const DEDUPE_TOOL_NAMES = new Set([
+  "search_web",
+  "read_pages",
+  "read_web",
+  "browse_web",
+  "page_elements",
+  "workspace_read_file",
+  "workspace_list_files",
+  "search_history",
+]);
+
+/** 参数键的稳定序列化：对象按键排序，避免 key 顺序不同被当成两次调用。 */
+export function stableArgs(args: unknown): string {
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, item]) => [key, normalize(item)]),
+      );
+    }
+    return value;
+  };
+  try {
+    return JSON.stringify(normalize(args) ?? null);
+  } catch {
+    return String(args);
+  }
+}
+
+/** 去重键：只读工具 + 工具名 + 稳定参数。 */
+export function dedupeKey(name: string, args: unknown): string | null {
+  if (!DEDUPE_TOOL_NAMES.has(name)) return null;
+  return `${name}:${stableArgs(args)}`;
+}
+
+/**
+ * 工具结果的体积上限。
+ *
+ * 实测：任务轮输入能到 127k tokens —— 网页正文、命令输出整段塞回上下文，
+ * 历史那 60k 字符的预算只管历史，管不到「当轮工具输出」。Muse 的做法是
+ * 正文进产物、上下文只留一个 chip；这里同样：超限就落盘，只回前一小段 + 路径。
+ */
+export const TOOL_RESULT_LIMIT_CHARS = 20_000;
+export const TOOL_TURN_BUDGET_CHARS = 60_000;
+
+/**
+ * 决定一条工具结果回给模型多少（纯函数，便于单测）。
+ *
+ * @param text 工具返回的全文
+ * @param usedSoFar 本轮已经回给模型的工具结果字符数
+ * @returns keep=true 表示原样返回；否则 shown 是要回的前缀
+ */
+export function shapeToolResult(
+  text: string,
+  usedSoFar: number,
+  limit = TOOL_RESULT_LIMIT_CHARS,
+  budget = TOOL_TURN_BUDGET_CHARS,
+): { keep: boolean; shown: string; reason?: "single" | "budget" } {
+  const overSingle = text.length > limit;
+  const overBudget = usedSoFar + text.length > budget;
+  if (!overSingle && !overBudget) return { keep: true, shown: text };
+  // 照 Muse 的做法：头一半 + 尾一半，中间明确标出省了多少字。
+  // 不给文件路径 —— 模型读不到的路径只会让它反复重抓同一页。
+  if (overSingle) {
+    const half = Math.floor(limit / 2);
+    const omitted = text.length - limit;
+    return {
+      keep: false,
+      shown: `${text.slice(0, half)}\n\n... [已省略 ${omitted} 字符] ...\n\n${text.slice(-half)}`,
+      reason: "single",
+    };
+  }
+  return { keep: false, shown: text.slice(0, 400), reason: "budget" };
+}
 
 export async function executeModelTask(
   service: AgentService,
@@ -70,6 +154,57 @@ export async function executeModelTask(
     );
     return result;
   };
+  /**
+   * 工具结果太大就落盘，只回前缀 + 路径。
+   * 走 call_tool 的按需工具也必须过这一层 —— 否则 page 正文照样整段塞回上下文。
+   */
+  /** 给按需工具（list_tools / call_tool）套一层 spill：它们的 execute 不经过 tool()。 */
+  const withSpill = (input: Parameters<typeof toolsOnDemand>[0]) =>
+    toolsOnDemand(input).map((entry) => ({
+      ...entry,
+      execute: async (args: unknown) => {
+        if (duplicated(entry.name, args))
+          return {
+            duplicate: true,
+            note: `本轮已用完全相同的参数调用过 ${entry.name}，结果不会变；请基于上一次的结果继续，或换参数。`,
+          };
+        return spill(entry.name, await (entry.execute as (a: unknown) => Promise<unknown>)(args));
+      },
+    })) as ReturnType<typeof toolsOnDemand>;
+
+  // 本轮已执行过的只读调用（键 = 工具名 + 稳定参数）
+  const seenCalls = new Set<string>();
+  const duplicated = (name: string, args: unknown): boolean => {
+    const key = dedupeKey(name, args);
+    if (!key) return false;
+    if (seenCalls.has(key)) return true;
+    seenCalls.add(key);
+    return false;
+  };
+
+  const spill = async (name: string, output: unknown): Promise<unknown> => {
+    const text = typeof output === "string" ? output : JSON.stringify(output ?? "");
+    const shaped = shapeToolResult(text, toolCharsUsed);
+    if (shaped.keep) {
+      toolCharsUsed += text.length;
+      return output;
+    }
+    // 落盘只为事后排查，**不把路径给模型**：容器读不到宿主路径，给了就变成重复抓取。
+    const dir = join(service.config.dataDir, "tool-output", task.id);
+    const file = join(dir, `${name}-${Date.now()}.txt`);
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(file, text, "utf8");
+    } catch {
+      // 落盘失败不影响把截断后的正文给模型
+    }
+    toolCharsUsed += shaped.shown.length;
+    return {
+      truncated: true,
+      chars: text.length,
+      content: shaped.shown,
+    };
+  };
   const tool = <T extends z.ZodType>(
     name: string,
     description: string,
@@ -95,7 +230,23 @@ export async function executeModelTask(
           // 任务也上报实时活动：App 的动态页在任务跑的时候同样能显示"正在读网页"这类状态
           void recordActivity(service.db, owner, activityFor(name, args, { threadId: task.id }));
           try {
-            return await execute(parameters.parse(args));
+            if (duplicated(name, args))
+              return {
+                duplicate: true,
+                note: `本轮已用完全相同的参数调用过 ${name}，结果不会变；请基于上一次的结果继续，或换参数。`,
+              };
+            const output = await execute(parameters.parse(args));
+            const shapedOutput = await spill(name, output);
+            if (typeof shapedOutput === "object" && shapedOutput && "truncated" in shapedOutput) {
+              const info = shapedOutput as unknown as { chars: number; spilledTo: string };
+              await ctx.event(
+                "step",
+                `${stepEventFor(name, args, name).title}：结果过大已落盘`,
+                `${info.chars} 字符 → ${info.spilledTo}`,
+                name,
+              );
+            }
+            return shapedOutput;
           } catch (error) {
             const message = error instanceof Error ? error.message : "工具调用失败";
             await ctx.event(
@@ -143,9 +294,14 @@ export async function executeModelTask(
     ),
     // 核心集常驻 + 其余按需发现（list_tools / call_tool）。
     ...forAgUi(
-      toolsOnDemand({
+      withSpill({
         core: allTaskTools.filter((entry) => CORE_TOOL_NAMES.has(entry.name)),
-        rest: allTaskTools.filter((entry) => !CORE_TOOL_NAMES.has(entry.name)),
+        // MCP 工具（files / fetch / 自定义 server）也放进「按需发现」：
+        // 之前只挂聊天侧，任务里 list_tools 查不到，等于没接。
+        rest: [
+          ...allTaskTools.filter((entry) => !CORE_TOOL_NAMES.has(entry.name)),
+          ...mcpTools(),
+        ],
         context: { owner, threadId: task.id, waitForApprovalMs: 5 * 60_000 },
       }),
     ),
@@ -764,6 +920,8 @@ export async function executeModelTask(
   let runError: string | undefined;
   // 整轮调过工具没有：一次都没调、还说了话，通常就是问答，别再用「继续」硬逼 5 轮。
   let toolCalls = 0;
+  // 本轮工具结果回给模型的累计字符数（超预算后只回前缀）
+  let toolCharsUsed = 0;
   // 把「跑一轮模型」抽出来：任务不再是一轮定生死。
   // 之前只要模型吐过文字就直接 finish()，于是「我这就去收验证码」这种进度汇报
   // 被当成完成 —— 实测 fish.audio 注册任务就这么假成功，一封信都没发出去。

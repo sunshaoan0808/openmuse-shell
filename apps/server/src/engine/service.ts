@@ -167,50 +167,77 @@ export class AgentService {
         try {
           const outcome = await consolidateMemories(this.db, owner, {
             complete: async (prompt) => {
-              // 复用现有的模型补全路径（与 sedimentTurnMemories 一致）
-              const base = process.env.OPENAI_BASE_URL?.replace(/\/+$/, "");
+              // 巩固可走独立通道：主通道是推理模型，额度常被 reasoning 吃光、content 为空。
+              const base = (
+                process.env.CONSOLIDATE_BASE_URL ??
+                process.env.OPENAI_BASE_URL ??
+                ""
+              ).replace(/\/+$/, "");
               if (!base) return { error: "未配置 OPENAI_BASE_URL" };
-              try {
-                const res = await fetch(`${base}/chat/completions`, {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    ...(process.env.OPENAI_API_KEY
-                      ? { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }
-                      : {}),
-                  },
-                  body: JSON.stringify({
-                    model: process.env.CONSOLIDATE_MODEL ?? process.env.SEDIMENT_MODEL ?? process.env.MODEL ?? "gpt-4o-mini",
-                    messages: [{ role: "user", content: prompt }],
-                    max_tokens: 1200,
-                    temperature: 0,
-                  }),
-                  signal: AbortSignal.timeout(30_000),
-                });
-                if (!res.ok) return { error: `HTTP ${res.status} ${(await res.text()).slice(0, 200)}` };
-                const data = (await res.json()) as {
-                  choices?: {
-                    message?: { content?: string; reasoning_content?: string };
-                    finish_reason?: string;
-                  }[];
-                  usage?: Record<string, number>;
-                  error?: { message?: string; code?: string };
-                };
-                if (data?.error)
-                  return { error: `网关报错：${data.error.message ?? data.error.code ?? "未知"}` };
-                const message = data?.choices?.[0]?.message;
-                // 推理模型有时把预算全花在 reasoning 上：content 为空但 JSON 在推理尾部
-                const text = message?.content?.trim() || message?.reasoning_content?.trim();
-                if (!text) {
-                  console.warn(
-                    `[consolidate] 模型空返回 usage=${JSON.stringify(data?.usage ?? {})} finish=${data?.choices?.[0]?.finish_reason ?? "?"}`,
-                  );
-                  return { error: "模型没有返回内容" };
+              const apiKey = process.env.CONSOLIDATE_API_KEY ?? process.env.OPENAI_API_KEY;
+              // 同一模型时好时坏（空返回 / 网关 500）：按逗号拆成候选，每个最多两次。
+              const models = (
+                process.env.CONSOLIDATE_MODEL ??
+                process.env.SEDIMENT_MODEL ??
+                process.env.MODEL ??
+                "gpt-4o-mini"
+              )
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean);
+              let lastError = "没有可用模型";
+
+              for (const model of models) {
+                for (let attempt = 1; attempt <= 2; attempt += 1) {
+                  try {
+                    const res = await fetch(`${base}/chat/completions`, {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+                      },
+                      body: JSON.stringify({
+                        model,
+                        messages: [{ role: "user", content: prompt }],
+                        max_tokens: 4000,
+                        temperature: 0,
+                      }),
+                      signal: AbortSignal.timeout(150_000),
+                    });
+                    if (!res.ok) {
+                      lastError = `HTTP ${res.status} ${(await res.text()).slice(0, 200)}`;
+                      continue;
+                    }
+                    const data = (await res.json()) as {
+                      choices?: {
+                        message?: { content?: string; reasoning_content?: string };
+                        finish_reason?: string;
+                      }[];
+                      usage?: Record<string, unknown>;
+                      error?: { message?: string; code?: string };
+                    };
+                    if (data?.error) {
+                      lastError = `网关报错：${data.error.message ?? data.error.code ?? "未知"}`;
+                      continue;
+                    }
+                    const message = data?.choices?.[0]?.message;
+                    const text = message?.content?.trim() || message?.reasoning_content?.trim();
+                    if (!text) {
+                      lastError = "模型没有返回内容";
+                      console.warn(
+                        `[consolidate] ${model} 第 ${attempt} 次空返回 usage=${JSON.stringify(data?.usage ?? {})}`,
+                      );
+                      continue;
+                    }
+                    if (attempt > 1) console.log(`[consolidate] ${model} 第 ${attempt} 次成功`);
+                    return { text };
+                  } catch (error) {
+                    lastError = error instanceof Error ? error.message : String(error);
+                  }
                 }
-                return { text };
-              } catch (error) {
-                return { error: error instanceof Error ? error.message : String(error) };
+                console.warn(`[consolidate] ${model} 两次都没成：${lastError}`);
               }
+              return { error: lastError };
             },
             logSink: this.db,
           });
